@@ -214,6 +214,7 @@ last_title=""
 last_end=0       # end time kept in memory, written every FLUSH_EVERY seconds
 last_flush=0
 last_ts=0
+video_kept=0   # 1 = the last check counted only because a video was playing
 
 flush() {  # write the current visit's end (and title) to the database
   [ -n "$last_id" ] || return
@@ -264,6 +265,8 @@ while true; do
     if [ -n "$last_id" ]; then
       if [ $steady -eq 0 ]; then
         end=$last_end                  # slept or the clock jumped: it ended at the last check
+      elif [ $front -eq 1 ] && [ $present -eq 0 ] && [ $video_kept -eq 1 ]; then
+        end=$mid                       # the video stopped since the last check: keep the watching time
       elif [ $front -eq 1 ] && [ $present -eq 0 ] && [ "$IDLE" -gt 0 ]; then
         end=$((now - IDLE))            # went idle: it ended at the last input
       else
@@ -283,6 +286,8 @@ while true; do
     fi
   fi
 
+  video_kept=0
+  [ $present -eq 1 ] && [ "$IDLE" -ge "$IDLE_LIMIT" ] && video_kept=1
   last_ts=$now
   write_state "$now"
   sleep "$INTERVAL" &

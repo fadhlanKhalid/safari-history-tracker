@@ -132,7 +132,10 @@
   .cal-wrap { overflow-x: auto; padding: 2px; scrollbar-width: thin; }
   .cal { display: grid; grid-template-columns: auto; grid-auto-columns: 13px; grid-template-rows: 16px repeat(7, 13px); gap: 3px; width: max-content; }
   .cal .m, .cal .wd { color: var(--text-2); font-size: 11px; line-height: 13px; white-space: nowrap; }
-  .cal .wd { padding-right: 6px; }
+  .cal .wd { padding-right: 6px; position: sticky; left: 0; z-index: 1; background: var(--surface);
+              box-shadow: -4px 0 0 var(--surface), 4px 0 0 var(--surface); }   /* stays in view while the calendar scrolls */
+  .sub:focus { outline: none; }
+  .sub:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 4px; }
   .cal .c { border-radius: 3px; background: var(--grid); cursor: pointer; }
   .cal .c:hover, .cal .c:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
   .cal .c.sel { outline: 2px solid var(--text); outline-offset: 1px; }
@@ -223,7 +226,8 @@
   }
   @media (max-width: 560px) {
     .tile .n { white-space: normal; overflow-wrap: anywhere; }
-    .legend { flex-wrap: nowrap; overflow-x: auto; margin-left: -6px; margin-right: -6px; scrollbar-width: none; }
+    .legend { flex-wrap: nowrap; overflow-x: auto; margin-left: -6px; margin-right: -6px; scrollbar-width: none;
+              -webkit-mask-image: linear-gradient(to right, #000 82%, transparent); mask-image: linear-gradient(to right, #000 82%, transparent); }   /* the fade says "scrolls" */
     .legend::-webkit-scrollbar { display: none; }
     .legend button, .legend .other { flex: none; }
     .card-h { flex-wrap: wrap; }
@@ -241,7 +245,7 @@
 <div class="head">
   <div>
     <h1>Time on the web</h1>
-    <p class="sub" id="sub"></p>
+    <p class="sub" id="sub" tabindex="-1" aria-live="polite"></p>
   </div>
   <div class="meta" id="meta"></div>
 </div>
@@ -367,7 +371,7 @@ __REPORT_JSON__
   function dur(sec) {
     sec = Math.max(0, Math.round(sec));
     const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
-    if (h >= 48) return `${Math.floor(h / 24)}d ${h % 24}h`;
+    if (h >= 1000) return `${num(h)}h`;   // hours, not "d": days would read as calendar days
     if (h) return `${h}h ${String(m).padStart(2, "0")}m`;
     if (m) return `${m}m ${String(s).padStart(2, "0")}s`;
     return `${s}s`;
@@ -407,6 +411,7 @@ __REPORT_JSON__
     });
     return out;
   }
+  const num = n => Math.round(n).toLocaleString();
   const pct = (x, t) => { const p = 100 * x / t; return p > 0 && p < 1 ? "<1%" : Math.round(p) + "%"; };
   const sum = vs => vs.reduce((n, v) => n + v.e - v.s, 0);
   function bySite(vs) {
@@ -468,6 +473,9 @@ __REPORT_JSON__
     const row = el("div", "row"); const k = el("span", "key"); k.style.background = color;
     row.append(k, el("span", null, text)); parent.append(row);
   }
+  // Drilling into a day replaces what was focused; keep keyboard users in place
+  // by moving focus to the heading that now names the day.
+  function openDay(iso) { state.day = iso; state.limit = 50; render(); $("sub").focus({ preventScroll: true }); }
   function setSite(d) { state.site = state.site === d ? null : d; state.limit = 50; render(); }
 
   // ---------- render ----------
@@ -536,6 +544,11 @@ __REPORT_JSON__
     const what = state.q ? `nothing matches “${state.q}”` : (state.site ? `no time on ${state.site}` : "no browsing recorded");
     wrap.append(el("h2", null, `In this period, ${what}.`));
     const latest = ALL.length ? ALL[ALL.length - 1] : null;
+    if (state.q && (state.day || state.range !== "all")) {
+      const all = el("button", null, "Search all dates");
+      all.addEventListener("click", () => { state.day = null; state.range = "all"; state.limit = 50; render(); });
+      wrap.append(all, document.createTextNode(" "));
+    }
     if (state.q || state.site) {
       const btn = el("button", null, state.q && state.site ? "Clear search and site" : state.q ? "Clear search" : "Show all sites");
       btn.addEventListener("click", () => { state.q = ""; state.site = null; render(); });
@@ -597,7 +610,7 @@ __REPORT_JSON__
   function trendBuckets(vs, a, b) {
     const days = dayCount(a, b), out = [];
     let kind = "day";
-    if (days > 21) kind = days <= 168 ? "week" : "month";
+    if (days > 31) kind = days <= 168 ? "week" : "month";
     let edges = [];
     if (kind === "day") for (let d = a; d < b; d = addDays(d, 1)) edges.push(d);
     else if (kind === "week") { for (let d = addDays(b, -7); d > a - 7 * 86400; d = addDays(d, -7)) edges.unshift(Math.max(d, a)); }
@@ -633,7 +646,7 @@ __REPORT_JSON__
     const total = sum(vs);
     const days = dayCount(a, b);
     const tiles = $("tiles"); tiles.replaceChildren();
-    const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+    const plural = (n, w) => `${num(n)} ${w}${n === 1 ? "" : "s"}`;
     const tile = (k, v, n1, n2, extra) => {
       const t = el("div", "tile" + (extra ? " has-spark" : ""));
       const txt = el("div", "txt");
@@ -681,7 +694,7 @@ __REPORT_JSON__
         });
         if (kind === "day") {
           s.dataset.act = "1";
-          s.addEventListener("click", () => { state.day = isoDay(bk.s); state.limit = 50; render(); });
+          s.addEventListener("click", () => openDay(isoDay(bk.s)));
         } else s.style.cursor = "default";
         spark.append(s);
         return s;
@@ -697,7 +710,7 @@ __REPORT_JSON__
       const topPage = [...pages.values()].sort((x, y) => y.t - x.t)[0];
       tile(`Time on ${state.site}`, dur(total), delta, days > 1 ? `${dur(total / Math.max(1, active))} per active day` : span, spark);
       tile("Share of your Safari time", pct(total, all), `of ${dur(all)} in total`, `#${ranking.indexOf(state.site) + 1} of ${plural(ranking.length, "site")}`);
-      tile("Visits", String(vs.length), `${dur(total / vs.length)} on average`, `${plural(pages.size, "different page")}`);
+      tile("Visits", num(vs.length), `${dur(total / vs.length)} on average`, `${plural(pages.size, "different page")}`);
       tile("Top page here", topPage ? dur(topPage.t) : "—", topPage ? (topPage.title || topPage.u) : "", topPage ? prettyUrl(topPage.u) : "");
       return;
     }
@@ -707,7 +720,7 @@ __REPORT_JSON__
     tile("Time in Safari", dur(total), delta || (days === 1 ? plural(vs.length, "page visit") : ""),
          days > 1 ? `${dur(total / Math.max(1, active))} per active day` : span, spark);
     tile("Sites", String(sites.length), plural(vs.length, "page visit"),
-         days > 1 ? `${Math.round(vs.length / Math.max(1, active))} visits per active day` : busiestHour(vs));
+         days > 1 ? `${num(Math.round(vs.length / Math.max(1, active)))} visits per active day` : busiestHour(vs));
     tile("Most time on", top ? top[0] : "—", top ? `${dur(top[1].t)} · ${pct(top[1].t, total)} of total` : "", top ? plural(top[1].n, "visit") : "");
     tile("Longest single visit", longest ? dur(longest.e - longest.s) : "—", longest ? (longest.t || longest.d) : "",
          longest ? `${days > 1 ? fmtDay(longest.s) + ", " : ""}${fmtTime(longest.s)} · ${longest.d}` : "");
@@ -809,7 +822,9 @@ __REPORT_JSON__
     const grid = el("div", "cal");
     const place = (n, col, row, span) => { n.style.gridColumn = span ? `${col} / span ${span}` : String(col); n.style.gridRow = String(row); grid.append(n); };
     const first = addDays(a, -new Date(a * 1000).getDay());   // the Sunday on or before the start
-    [[1, 1], [3, 3], [5, 5]].forEach(([d]) => place(el("div", "wd", fmt({ weekday: "short" })(addDays(first, d))), 1, d + 2));
+    // Weekday labels (Mon, Wed, Fri) in a column that stays put while the calendar scrolls.
+    place(el("div", "wd"), 1, 1);
+    for (let d = 0; d < 7; d++) place(el("div", "wd", d % 2 ? fmt({ weekday: "short" })(addDays(first, d)) : ""), 1, d + 2);
     const rows = [[], [], [], [], [], [], []];
     let lastMonth = -1, week = 0;
     for (let d = first; d < b; d = addDays(d, 1)) {
@@ -828,7 +843,7 @@ __REPORT_JSON__
       c.dataset.act = "1"; c.dataset.fk = "cal:" + iso;
       c.setAttribute("role", "button");
       c.setAttribute("aria-label", `${fmtDayLong(d)}: ${t ? dur(t) : "no browsing"}`);
-      c.addEventListener("click", () => { state.day = iso; state.limit = 50; render(); });
+      c.addEventListener("click", () => openDay(iso));
       hover(c, tp => { tp.append(el("b", null, t ? dur(t) : "No browsing")); tp.append(el("div", "muted", fmtDayLong(d))); tp.append(el("div", "muted", "Click to see this day")); });
       place(c, week + 2, dow + 2);
       rows[dow].push(c);
@@ -960,7 +975,7 @@ __REPORT_JSON__
   function renderTable(vs) {
     const box = $("table");
     const rows = vs.slice().sort((x, y) => y.s - x.s);
-    $("tableHint").textContent = `${rows.length} visit${rows.length === 1 ? "" : "s"}, newest first`;
+    $("tableHint").textContent = `${num(rows.length)} visit${rows.length === 1 ? "" : "s"}, newest first`;
     const link = v => {
       let a;
       if (/^(https?|file):/i.test(v.u)) { a = el("a", null, v.t || prettyUrl(v.u)); a.href = v.u; a.target = "_blank"; a.rel = "noopener noreferrer"; }

@@ -18,7 +18,7 @@ PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 DOMAIN="gui/$(id -u)"
 CONFIG="$DEST/config"
 
-if [ -t 1 ]; then B=$'\033[1m'; DIM=$'\033[2m'; GRN=$'\033[32m'; RED=$'\033[31m'; R=$'\033[0m'
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then B=$'\033[1m'; DIM=$'\033[2m'; GRN=$'\033[32m'; RED=$'\033[31m'; R=$'\033[0m'
 else B=""; DIM=""; GRN=""; RED=""; R=""; fi
 die() { echo "${RED}Error:${R} $*" >&2; exit 1; }
 
@@ -86,12 +86,13 @@ for f in history.db history.db-wal history.db-shm tracker.log dashboard.html sta
   [ -f "$DEST/$f" ] && chmod 600 "$DEST/$f"
 done
 
-cat > "$CONFIG" <<CFG
-# Safari Time Tracker settings. After editing, run: safari-time restart
-INTERVAL=$INTERVAL        # seconds between checks
-IDLE_LIMIT=$IDLE_LIMIT     # seconds without keyboard/mouse input before time stops counting
-COUNT_VIDEO=$COUNT_VIDEO       # 1 = keep counting while a video plays in Safari, 0 = don't
-CFG
+{
+  echo "# Safari Time Tracker settings: one NAME=number per line."
+  echo "# Change them with: safari-time config --edit   (that also restarts the tracker)"
+  printf '%-18s # %s\n' "INTERVAL=$INTERVAL" "seconds between checks (1-3600)" \
+    "IDLE_LIMIT=$IDLE_LIMIT" "seconds without keyboard/mouse input before time stops counting (10-86400)" \
+    "COUNT_VIDEO=$COUNT_VIDEO" "1 = keep counting while a video plays in Safari, 0 = don't"
+} > "$CONFIG"
 
 xml() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
 XDEST=$(xml "$DEST")
@@ -144,6 +145,9 @@ if [ "$(sed -n 's/^config_ok=//p' "$DEST/state")" = "0" ]; then
   echo "${RED}Note:${R} some settings in $CONFIG are invalid, so defaults are used. See $DEST/tracker.log"
 fi
 
+echo
+echo "${GRN}✓${R} Tracker installed and running ${DIM}(every ${INTERVAL}s, idle limit ${IDLE_LIMIT}s)${R}"
+
 # --- put `safari-time` on the PATH -------------------------------------------
 # Link into a personal bin folder that is already on PATH (creating it if
 # needed); never into Homebrew's folders.
@@ -166,7 +170,7 @@ if [ -z "$linked" ]; then
   if grep -qsF "$LINE" "$RC"; then
     linked="pending"   # already added earlier; a new terminal window picks it up
   elif [ -t 0 ] && [ -t 1 ]; then
-    printf "\nAdd ~/.local/bin to your PATH in %s, so you can type just 'safari-time'? [Y/n] " "$SHORT_RC"
+    printf "Add ~/.local/bin to your PATH in %s, so you can type just 'safari-time'? [Y/n] " "$SHORT_RC"
     read -r answer || answer=n
     case "$answer" in
       ""|[Yy]*) mkdir -p "$(dirname "$RC")"
@@ -175,8 +179,6 @@ if [ -z "$linked" ]; then
   fi
 fi
 
-echo
-echo "${GRN}✓${R} Tracker installed and running ${DIM}(every ${INTERVAL}s, idle limit ${IDLE_LIMIT}s)${R}"
 if [ "$linked" = "pending" ]; then
   echo "${GRN}✓${R} Command installed: ${B}safari-time${R} ${DIM}(works in new terminal windows; in this one use ~/.local/bin/safari-time)${R}"
   CMD="safari-time"

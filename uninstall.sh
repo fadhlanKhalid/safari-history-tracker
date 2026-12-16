@@ -27,14 +27,15 @@ for rc in "$HOME/.zshrc" "$HOME/.bash_profile" "$HOME/.config/fish/config.fish";
 done
 
 if [ "${1:-}" = "--purge" ]; then
-  # Only delete a folder that is clearly ours.
-  case "$DEST" in ""|/|"$HOME"|"$HOME/") echo "Refusing to delete '$DEST'." >&2; exit 1 ;; esac
-  if [ -d "$DEST" ] && [ ! -f "$DEST/history.db" ] && [ ! -f "$DEST/config" ] && [ ! -f "$DEST/tracker.log" ]; then
-    echo "Refusing to delete '$DEST': it doesn't look like a Safari Time Tracker folder." >&2; exit 1
+  # Delete only the tracker's own files, never the folder's other contents.
+  rm -f "$DEST/history.db" "$DEST/history.db-wal" "$DEST/history.db-shm" "$DEST/history.db-journal" \
+        "$DEST/config" "$DEST/tracker.log" "$DEST"/.report.* "$DEST/dashboard.html.tmp"
+  if rmdir "$DEST" 2>/dev/null; then
+    echo "Tracker removed, and all recorded history deleted."
+  else
+    echo "Tracker removed, and all recorded history deleted. Other files in $DEST were left alone."
   fi
-  rm -rf "$DEST"
-  echo "Tracker removed, and all recorded history deleted."
 else
-  echo "Tracker removed. Your history is kept in $DEST (to delete it as well: rm -rf \"$DEST\")."
+  echo "Tracker removed. Your history is kept in $DEST (to delete it too, run ./uninstall.sh --purge from the project folder)."
 fi
 echo "To also withdraw the Safari permission: System Settings > Privacy & Security > Automation > bash (or osascript) > turn off Safari."

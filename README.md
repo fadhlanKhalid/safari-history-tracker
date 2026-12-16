@@ -57,6 +57,8 @@ The tracker starts by itself at every login.
 | `safari-time report` | Opens the dashboard for the last 90 days. `report 7` or `report all` change the period; `--no-open` only writes the file. |
 | `safari-time today` / `yesterday` | Time per site today or yesterday, in the terminal |
 | `safari-time week` | Time per site over the last 7 days |
+| `safari-time day 2026-03-14` | Time per site on one day |
+| `safari-time site youtube.com 30` | One site over the last 30 days (or `all`): total, each day, and its top pages |
 | `safari-time log 50` | The last 50 visits, with start, end and duration |
 | `safari-time export visits.csv` | Everything as CSV (opens in Numbers or Excel) |
 | `safari-time status` | Is it running, is it allowed to read Safari, and what did it record today |
