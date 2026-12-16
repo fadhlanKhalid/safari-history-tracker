@@ -57,14 +57,14 @@ The tracker starts by itself at every login.
 | `safari-time report` | Opens the dashboard for the last 90 days. `report 7` or `report all` change the period; `--no-open` only writes the file. |
 | `safari-time today` / `yesterday` | Time per site today or yesterday, in the terminal |
 | `safari-time week` | Time per site over the last 7 days |
-| `safari-time day 2026-03-14` | Time per site on one day |
+| `safari-time day 2026-03-14` | Time per site on one day (`day yesterday` and `day -3` work too) |
 | `safari-time site youtube.com 30` | One site over the last 30 days (or `all`): total, each day, and its top pages |
 | `safari-time log 50` | The last 50 visits, with start, end and duration |
 | `safari-time export visits.csv` | Everything as CSV (opens in Numbers or Excel) |
-| `safari-time status` | Is it running, is it allowed to read Safari, and what did it record today |
-| `safari-time config` | Show the settings; `config --edit` edits them and restarts the tracker |
+| `safari-time status` | Is it running, is it allowed to read Safari, what it's recording right now, and today's total |
+| `safari-time config` | Show the settings and the values in use; `config --edit` edits them and restarts the tracker |
 | `safari-time restart` | Restart the tracker |
-| `safari-time uninstall` | Stop and remove the tracker (keeps your history) |
+| `safari-time uninstall` | Stop and remove the tracker; it asks whether to delete your history too |
 | `safari-time version` | The installed version |
 
 The dashboard is a snapshot: run `safari-time report` again to refresh it. In
@@ -134,6 +134,6 @@ Run `safari-time status`. It tells you:
 safari-time uninstall
 ```
 
-This keeps your history; `safari-time uninstall --purge` deletes it too. To withdraw
+It asks whether to delete your recorded history too (`--purge` deletes it without asking). To withdraw
 the Safari permission, turn it off under *System Settings → Privacy & Security
 → Automation → bash* (or *osascript*).

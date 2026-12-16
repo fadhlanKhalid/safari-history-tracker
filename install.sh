@@ -171,7 +171,7 @@ if [ -z "$linked" ]; then
     linked="pending"   # already added earlier; a new terminal window picks it up
   elif [ -t 0 ] && [ -t 1 ]; then
     printf "Add ~/.local/bin to your PATH in %s, so you can type just 'safari-time'? [Y/n] " "$SHORT_RC"
-    read -r answer || answer=n
+    read -r answer || { answer=n; echo; }
     case "$answer" in
       ""|[Yy]*) mkdir -p "$(dirname "$RC")"
                 printf '\n# Added by Safari Time Tracker\n%s\n' "$LINE" >> "$RC" && linked="pending" ;;
@@ -193,9 +193,28 @@ fi
 
 # --- one-time macOS permission ------------------------------------------------
 if [ "$PREV_ACCESS" = "ok" ]; then
-  echo "${GRN}✓${R} Safari access was already allowed. Updated and recording."
-  echo "  ${B}$CMD${R} shows today's time, ${B}$CMD report${R} opens the dashboard, ${B}$CMD status${R} checks the tracker."
-  exit 0
+  # Allowed before; confirm with the new run rather than trusting the old state.
+  now_access=""
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    now_access=$(sed -n 's/^safari=//p' "$DEST/state" 2>/dev/null || true)
+    case "$now_access" in ok|denied) break ;; esac
+    sleep 0.5
+  done
+  case "$now_access" in
+    ok)
+      echo "${GRN}✓${R} Safari access confirmed. Updated and recording."
+      echo "  ${B}$CMD${R} shows today's time, ${B}$CMD report${R} opens the dashboard, ${B}$CMD status${R} checks the tracker."
+      exit 0 ;;
+    denied)
+      echo "${RED}✗${R} Updated, but macOS now blocks access to Safari."
+      echo "  Open System Settings > Privacy & Security > Automation, find \"bash\" (or \"osascript\"), turn on \"Safari\","
+      echo "  then run: $CMD restart"
+      exit 0 ;;
+    *)
+      echo "${GRN}✓${R} Updated. Safari access was allowed before; it's checked again the next time Safari is in front."
+      echo "  ${B}$CMD status${R} confirms it. ${B}$CMD report${R} opens the dashboard."
+      exit 0 ;;
+  esac
 fi
 echo
 echo "${B}Last step:${R} switch to Safari and open any web page."

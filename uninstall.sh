@@ -22,11 +22,24 @@ done
 for rc in "$HOME/.zshrc" "$HOME/.bash_profile" "$HOME/.config/fish/config.fish"; do
   [ -f "$rc" ] && grep -q '^# Added by Safari Time Tracker$' "$rc" || continue
   tmp="$rc.safari-time.tmp"
-  awk 'skip { skip = 0; next } $0 == "# Added by Safari Time Tracker" { skip = 1; next } { print }' "$rc" > "$tmp" &&
+  # Drop the marker, the PATH line after it (only if it is one), and the blank line before it.
+  awk -v m="# Added by Safari Time Tracker" '
+    $0 == m { if (held && prev == "") held = 0; skip = 1; next }
+    skip    { skip = 0; if ($0 ~ /\.local\/bin/) next }
+            { if (held) print prev; prev = $0; held = 1 }
+    END     { if (held) print prev }' "$rc" > "$tmp" &&
     cat "$tmp" > "$rc" && rm -f "$tmp" && echo "Removed the PATH line it added to ${rc/#$HOME/\~}."
 done
 
-if [ "${1:-}" = "--purge" ]; then
+PURGE=0
+[ "${1:-}" = "--purge" ] && PURGE=1
+if [ $PURGE -eq 0 ] && [ -t 0 ] && [ -t 1 ] && [ -f "$DEST/history.db" ]; then
+  printf "Also delete your recorded history in %s? [y/N] " "$DEST"
+  read -r answer || { answer=n; echo; }
+  case "$answer" in [Yy]*) PURGE=1 ;; esac
+fi
+
+if [ $PURGE -eq 1 ]; then
   # Delete only the tracker's own files, never the folder's other contents.
   rm -f "$DEST/history.db" "$DEST/history.db-wal" "$DEST/history.db-shm" "$DEST/history.db-journal" \
         "$DEST/config" "$DEST/tracker.log" "$DEST"/.report.* "$DEST/dashboard.html.tmp"
@@ -36,6 +49,6 @@ if [ "${1:-}" = "--purge" ]; then
     echo "Tracker removed, and all recorded history deleted. Other files in $DEST were left alone."
   fi
 else
-  echo "Tracker removed. Your history is kept in $DEST (to delete it too, run ./uninstall.sh --purge from the project folder)."
+  echo "Tracker removed. Your history is kept in $DEST (to delete it too: rm -f "$DEST"/history.db*)."
 fi
 echo "To also withdraw the Safari permission: System Settings > Privacy & Security > Automation > bash (or osascript) > turn off Safari."

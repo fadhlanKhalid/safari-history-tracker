@@ -196,10 +196,12 @@ domain_of() {
 last_state=""
 last_state_ts=0
 write_state() {
-  local s="safari=$SAFARI_ACCESS interval=$INTERVAL idle=$IDLE_LIMIT video=$COUNT_VIDEO ok=$CONFIG_OK"
+  local s="safari=$SAFARI_ACCESS interval=$INTERVAL idle=$IDLE_LIMIT video=$COUNT_VIDEO ok=$CONFIG_OK cur=$last_id"
   if [ "$s" = "$last_state" ] && [ $(($1 - last_state_ts)) -lt 60 ]; then return; fi
-  printf 'tick=%s\nsafari=%s\ninterval=%s\nidle_limit=%s\ncount_video=%s\nconfig_ok=%s\npid=%s\nstarted=%s\n' \
-    "$1" "$SAFARI_ACCESS" "$INTERVAL" "$IDLE_LIMIT" "$COUNT_VIDEO" "$CONFIG_OK" "$$" "$STARTED" > "$STATE.tmp" &&
+  # current/current_start: the visit being recorded right now (its newest
+  # seconds may not be in the database yet; `safari-time status` adds them).
+  printf 'tick=%s\nsafari=%s\ninterval=%s\nidle_limit=%s\ncount_video=%s\nconfig_ok=%s\npid=%s\nstarted=%s\ncurrent=%s\ncurrent_start=%s\n' \
+    "$1" "$SAFARI_ACCESS" "$INTERVAL" "$IDLE_LIMIT" "$COUNT_VIDEO" "$CONFIG_OK" "$$" "$STARTED" "$last_id" "$last_start" > "$STATE.tmp" &&
     mv -f "$STATE.tmp" "$STATE"
   last_state="$s"
   last_state_ts=$1
@@ -209,6 +211,7 @@ STARTED=$(date +%s)
 log "tracker started (every ${INTERVAL}s, idle limit ${IDLE_LIMIT}s, count video: ${COUNT_VIDEO})"
 
 last_id=""       # visit being extended
+last_start=0
 last_url=""
 last_title=""
 last_end=0       # end time kept in memory, written every FLUSH_EVERY seconds
@@ -222,7 +225,13 @@ flush() {  # write the current visit's end (and title) to the database
   last_flush=$2
 }
 
-trap 'flush "$last_end" "$(date +%s)"; log "tracker stopped"; exit 0' TERM INT HUP
+on_stop() {
+  flush "$last_end" "$(date +%s)"
+  [ -n "$last_id" ] && db "DELETE FROM visits WHERE id=$last_id AND end_ts <= start_ts;"
+  # (no state write here: a reinstall deletes the state file and must only see the new run)
+  log "tracker stopped"; exit 0
+}
+trap on_stop TERM INT HUP
 
 while true; do
   now=$(date +%s)
@@ -273,6 +282,8 @@ while true; do
         end=$mid                       # switched page or app
       fi
       flush "$end" "$now"
+      # A page seen at a single check has no length: don't keep it as a visit.
+      db "DELETE FROM visits WHERE id=$last_id AND end_ts <= start_ts;"
       last_id=""
       last_url=""
     fi
@@ -281,7 +292,7 @@ while true; do
       [ $steady -eq 0 ] && start=$now
       new_id=$(db "INSERT INTO visits(start_ts,end_ts,domain,url,title) VALUES($start,$now,'$(q "$(domain_of "$url")")','$(q "$url")','$(q "$title")'); SELECT last_insert_rowid();")
       if [ -n "$new_id" ]; then
-        last_id="$new_id"; last_url="$url"; last_title="$title"; last_end=$now; last_flush=$now
+        last_id="$new_id"; last_url="$url"; last_title="$title"; last_end=$now; last_flush=$now; last_start=$start
       fi
     fi
   fi

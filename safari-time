@@ -5,7 +5,7 @@
 #   safari-time                    today's summary
 #   safari-time report [DAYS|all]  open the dashboard (default: last 90 days; --no-open to just write it)
 #   safari-time today | yesterday | week   time per site (week = last 7 days)
-#   safari-time day YYYY-MM-DD     time per site on that day
+#   safari-time day DATE           time per site on that day (YYYY-MM-DD, yesterday, -3)
 #   safari-time site DOMAIN [DAYS|all]  one site: total, by day, top pages (default 7 days)
 #   safari-time log [N]            the last N visits with start and end times (default 30)
 #   safari-time export [FILE]      all visits as CSV (default: print to the terminal)
@@ -152,7 +152,12 @@ case "$cmd" in
   day)
     need_db
     d="${1:-}"
-    case "$d" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *) die "give a date like $(date +%Y-%m-%d), e.g. safari-time day $(date +%Y-%m-%d)" ;; esac
+    case "$d" in
+      today) d=$(date +%Y-%m-%d) ;;
+      yesterday) d=$(date -r "$(days_ago_midnight 1)" +%Y-%m-%d 2>/dev/null || date -d "@$(days_ago_midnight 1)" +%Y-%m-%d) ;;
+      -[0-9]|-[0-9][0-9]|-[0-9][0-9][0-9]) n=$((10#${d#-})); d=$(date -r "$(days_ago_midnight "$n")" +%Y-%m-%d 2>/dev/null || date -d "@$(days_ago_midnight "$n")" +%Y-%m-%d) ;;
+    esac
+    case "$d" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *) die "give a date like $(date +%Y-%m-%d), or yesterday, or -3 for three days ago" ;; esac
     a=$(date_midnight "$d" 0) && b=$(date_midnight "$d" 1) || die "'$d' isn't a real date"
     per_site "$a" "$b" "$(date_label "$a")"
     ;;
@@ -173,7 +178,7 @@ case "$cmd" in
       die "no visits to '$dom' recorded.${like:+ Did you mean: $like}"
     fi
     total=$(db "SELECT COALESCE(SUM(end_ts - MAX(start_ts, $since)), 0) FROM visits WHERE domain = '$sd' AND end_ts > $since;")
-    visits=$(db "SELECT COUNT(*) FROM visits WHERE domain = '$sd' AND end_ts > $since;")
+    visits=$(db "SELECT COUNT(*) FROM visits WHERE domain = '$sd' AND end_ts > $since AND end_ts > start_ts;")
     echo "${B}$dom${R}  ${DIM}$what: $(fmt_dur "$total") in $visits visit$([ "$visits" = 1 ] || echo s)${R}"
     if [ "$total" -eq 0 ]; then
       if [ "$visits" -gt 0 ]; then echo "Recording has started; the first times show up within 15 seconds."
@@ -182,9 +187,17 @@ case "$cmd" in
     fi
     echo
     echo "${B}By day${R}"
-    db -separator $'\t' "SELECT date(MAX(start_ts, $since),'unixepoch','localtime') AS d, SUM(end_ts - MAX(start_ts, $since))
-                         FROM visits WHERE domain = '$sd' AND end_ts > $since GROUP BY d ORDER BY d DESC LIMIT 14;" |
-      while IFS=$'\t' read -r d t; do printf '  %s  %9s\n' "$d" "$(fmt_dur "$t")"; done
+    # Each day's share, with visits that cross midnight split like the dashboard does.
+    db "SELECT d FROM (SELECT date(MAX(start_ts, $since),'unixepoch','localtime') AS d FROM visits WHERE domain = '$sd' AND end_ts > $since
+                       UNION SELECT date(end_ts,'unixepoch','localtime') FROM visits WHERE domain = '$sd' AND end_ts > $since)
+        ORDER BY d DESC LIMIT 14;" |
+      while read -r d; do
+        da=$(date_midnight "$d" 0) && db_=$(date_midnight "$d" 1) || continue
+        [ "$da" -lt "$since" ] && da=$since
+        t=$(db "SELECT COALESCE(SUM(MIN(end_ts, $db_) - MAX(start_ts, $da)), 0) FROM visits
+                WHERE domain = '$sd' AND end_ts > $da AND start_ts < $db_;")
+        [ "$t" -gt 0 ] && printf '  %s  %9s\n' "$d" "$(fmt_dur "$t")"
+      done
     echo
     echo "${B}Pages with the most time${R}"
     cols=$(tput cols 2>/dev/null || echo 100); case "$cols" in ''|*[!0-9]*) cols=100 ;; esac
@@ -213,7 +226,7 @@ case "$cmd" in
                   WHEN end_ts-start_ts >= 60 THEN printf('%dm %02ds', (end_ts-start_ts)/60, (end_ts-start_ts)%60)
                   ELSE printf('%ds', end_ts-start_ts) END AS duration,
              domain AS site, substr(replace(replace(title, char(10), ' '), char(13), ' '), 1, $tw) AS page
-      FROM visits ORDER BY start_ts DESC LIMIT $n;"
+      FROM visits WHERE end_ts > start_ts ORDER BY start_ts DESC LIMIT $n;"
     ;;
 
   export)
@@ -307,6 +320,17 @@ case "$cmd" in
     if [ -f "$DB" ]; then
       today=$(days_ago_midnight 0)
       t=$(db "SELECT COALESCE(SUM(end_ts - MAX(start_ts, $today)), 0) FROM visits WHERE end_ts > $today;")
+      # The visit being recorded right now: add the seconds not saved yet.
+      cur=$(state_get current); curs=$(state_get current_start)
+      case "$cur$curs" in ''|*[!0-9]*) cur="" ;; esac
+      if [ -n "$pid" ] && [ -n "$cur" ] && [ -n "$tick" ] && [ $((now - tick)) -le $(( $(state_get interval) * 3 + 70 )) ]; then   # (the state file is rewritten at least every 60s)
+        row=$(db -separator $'\t' "SELECT domain, end_ts FROM visits WHERE id = $cur;")
+        if [ -n "$row" ]; then
+          cdom="${row%%	*}"; cend="${row#*	}"
+          [ "$now" -gt "$cend" ] && t=$((t + now - cend))
+          echo "${GRN}●${R} Recording now: $cdom, for $(fmt_dur $((now - curs)))"
+        fi
+      fi
       echo "  Today so far: $(fmt_dur "$t")"
       last=$(db "SELECT datetime(end_ts,'unixepoch','localtime') || '  ' || domain FROM visits ORDER BY end_ts DESC LIMIT 1;")
       [ -n "$last" ] && echo "  Last recorded: $last"
@@ -333,7 +357,13 @@ case "$cmd" in
     fi
     if [ -f "$CONF" ]; then
       echo "${B}Settings${R} ${DIM}($CONF)${R}"
-      grep -v '^#' "$CONF" | sed 's/^/  /'
+      grep -v '^[[:space:]]*#' "$CONF" | grep -v '^[[:space:]]*$' | sed 's/^/  /'
+      if [ -n "$(tracker_pid)" ] && [ -n "$(state_get interval)" ]; then
+        echo
+        v="on"; [ "$(state_get count_video)" = "0" ] && v="off"
+        echo "${B}In use now:${R} check every $(state_get interval)s, stop counting after $(state_get idle_limit)s idle, videos keep counting: $v"
+        if [ "$(state_get config_ok)" = "0" ]; then echo "${YEL}Some lines are invalid, so defaults are used for them:${R}"; config_errors; fi
+      fi
       echo
       echo "${DIM}Change with: safari-time config --edit   or   ./install.sh --interval N --idle-limit N [--no-video]${R}"
     else

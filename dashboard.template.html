@@ -322,6 +322,7 @@ __REPORT_JSON__
   const ALL = (R.visits || []).map(v => ({ s: v[0], e: v[1], d: v[2] || "(unknown)", u: v[3] || "", t: v[4] || "", h: null }));
   const hay = v => v.h || (v.h = (v.t + "\n" + v.u + "\n" + v.d).toLowerCase());   // search text, built once
   const LOADED_FROM = R.since || (ALL.length ? ALL[0].s : NOW);
+  // The earliest day this report fully covers (a visit may start before "since").
   const OLDER_DATA = R.first && R.first < LOADED_FROM;
 
   const minOf = (vs, f) => { let m = Infinity; for (const v of vs) { const x = f(v); if (x < m) m = x; } return m; };
@@ -350,7 +351,10 @@ __REPORT_JSON__
   }
   const COLOR = new Map(rankSites(-Infinity, Infinity).slice(0, 7).map((d, i) => [d, `var(--s${i + 1})`]));
   let rangeRanked = [];   // sites in the chosen dates, most time first
-  const colorOf = d => COLOR.get(d) || (d === state.site ? "var(--s8)" : "var(--other)");
+  // The 8th color goes to the focused site if it has none, else to the
+  // biggest uncolored site in the chosen dates, so a day's #2 is never grey.
+  let spare = null;
+  const colorOf = d => COLOR.get(d) || (d === spare ? "var(--s8)" : "var(--other)");
 
   const state = { range: "today", day: null, site: null, q: "", limit: 50 };
   const $ = id => document.getElementById(id);
@@ -386,6 +390,7 @@ __REPORT_JSON__
   const isoDay = ts => { const d = new Date(ts * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   const fromIso = s => new Date(s + "T00:00:00").getTime() / 1000;
   const TODAY = startOfDay(NOW);
+  const FIRST_DAY = ALL.length ? Math.max(startOfDay(ALL[0].s), R.since ? startOfDay(R.since) : -Infinity) : TODAY;
   const narrow = () => window.matchMedia("(max-width: 700px)").matches;
 
   function bounds() {
@@ -395,7 +400,7 @@ __REPORT_JSON__
       case "yesterday": return [addDays(TODAY, -1), TODAY];
       case "7": return [addDays(TODAY, -6), addDays(TODAY, 1)];
       case "30": return [addDays(TODAY, -29), addDays(TODAY, 1)];
-      default: return [ALL.length ? startOfDay(ALL[0].s) : TODAY, addDays(TODAY, 1)];
+      default: return [ALL.length ? FIRST_DAY : TODAY, addDays(TODAY, 1)];
     }
   }
   const dayCount = (a, b) => Math.round((b - a) / 86400);
@@ -432,7 +437,7 @@ __REPORT_JSON__
     const p = new URLSearchParams(location.hash.slice(1));
     const day = p.get("day");
     const validDay = day && /^\d{4}-\d{2}-\d{2}$/.test(day) && isoDay(fromIso(day)) === day
-      && fromIso(day) <= TODAY && (!ALL.length || fromIso(day) >= startOfDay(ALL[0].s));
+      && fromIso(day) <= TODAY && (!ALL.length || fromIso(day) >= FIRST_DAY);
     if (validDay) state.day = day;
     else if (["today", "yesterday", "7", "30", "all"].includes(p.get("range"))) { state.range = p.get("range"); state.day = null; }
     else return false;
@@ -492,11 +497,15 @@ __REPORT_JSON__
     saveHash();
     const [a, b] = bounds();
     rangeRanked = rankSites(a, b);
+    spare = state.site && !COLOR.has(state.site) ? state.site : (rangeRanked.find(d => !COLOR.has(d)) || null);
     document.querySelectorAll("#ranges button").forEach(b => b.setAttribute("aria-pressed", String(!state.day && b.dataset.r === state.range)));
+    // One tab stop for the range buttons (arrow keys move inside): the chosen one, or the first.
+    { const bs = [...document.querySelectorAll("#ranges button")], on = bs.find(x => x.getAttribute("aria-pressed") === "true") || bs[0];
+      if (!bs.includes(document.activeElement)) bs.forEach(x => { x.tabIndex = x === on ? 0 : -1; }); }
     $("day").value = state.day || "";
     $("day").parentNode.toggleAttribute("data-empty", !state.day);
     const bd = baseDay();
-    $("prevDay").disabled = !!ALL.length && addDays(bd, -1) < startOfDay(ALL[0].s);
+    $("prevDay").disabled = !!ALL.length && addDays(bd, -1) < FIRST_DAY;
     $("nextDay").disabled = addDays(bd, 1) > TODAY;
     if ($("q").value !== state.q && document.activeElement !== $("q")) $("q").value = state.q;
     $("chip").classList.toggle("on", !!state.site);
@@ -780,8 +789,8 @@ __REPORT_JSON__
   function renderLegend(a, b) {
     const present = new Set(select(a, b, false).map(v => v.d));
     const leg = [];
-    rangeRanked.forEach(d => { if (present.has(d) && (COLOR.has(d) || d === state.site)) leg.push([d, colorOf(d)]); });
-    const hasOther = [...present].some(d => !COLOR.has(d) && d !== state.site);
+    rangeRanked.forEach(d => { if (present.has(d) && (COLOR.has(d) || d === spare)) leg.push([d, colorOf(d)]); });
+    const hasOther = [...present].some(d => !COLOR.has(d) && d !== spare);
     const items = [];
     if (leg.length + (hasOther ? 1 : 0) > 1) {
       leg.forEach(([d, c]) => {
@@ -826,7 +835,7 @@ __REPORT_JSON__
     place(el("div", "wd"), 1, 1);
     for (let d = 0; d < 7; d++) place(el("div", "wd", d % 2 ? fmt({ weekday: "short" })(addDays(first, d)) : ""), 1, d + 2);
     const rows = [[], [], [], [], [], [], []];
-    let lastMonth = -1, week = 0;
+    let lastMonth = -1, week = 0, labeled = false;   // the first month label carries the year
     for (let d = first; d < b; d = addDays(d, 1)) {
       const dt = new Date(d * 1000), dow = dt.getDay();
       if (d > first && dow === 0) week++;
@@ -835,7 +844,7 @@ __REPORT_JSON__
         lastMonth = dt.getMonth();
         const left = new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate() - dt.getDate();
         if (dt.getDate() <= 7 || left >= 20)   // a short first month has no room for its label
-        place(el("div", "m", dt.toLocaleDateString([], dt.getMonth() === 0 || week === 0 ? { month: "short", year: "numeric" } : { month: "short" })), week + 2, 1, 4);
+        place(el("div", "m", dt.toLocaleDateString([], dt.getMonth() === 0 || !labeled ? { month: "short", year: "numeric" } : { month: "short" })), week + 2, 1, 4), labeled = true;
       }
       const t = tot.get(d) || 0, iso = isoDay(d);
       const c = el("div", "c" + (state.day === iso ? " sel" : ""));
@@ -974,7 +983,7 @@ __REPORT_JSON__
 
   function renderTable(vs) {
     const box = $("table");
-    const rows = vs.slice().sort((x, y) => y.s - x.s);
+    const rows = vs.slice().reverse();   // vs is already in start order
     $("tableHint").textContent = `${num(rows.length)} visit${rows.length === 1 ? "" : "s"}, newest first`;
     const link = v => {
       let a;
@@ -1071,7 +1080,7 @@ __REPORT_JSON__
     if (i < 0) return;
     e.preventDefault(); e.stopPropagation();
     const j = e.key === "Home" ? 0 : e.key === "End" ? bs.length - 1 : (i + (e.key === "ArrowLeft" ? -1 : 1) + bs.length) % bs.length;
-    bs[j].focus();
+    bs.forEach(x => { x.tabIndex = -1; }); bs[j].tabIndex = 0; bs[j].focus();
   });
   let qTimer;
   $("q").addEventListener("input", e => { clearTimeout(qTimer); qTimer = setTimeout(() => { state.q = e.target.value.trim(); state.limit = 50; render(); }, 120); });
@@ -1083,7 +1092,7 @@ __REPORT_JSON__
   }
   function stepDay(n) {
     const d = addDays(baseDay(), n);
-    if (d > TODAY || (ALL.length && d < startOfDay(ALL[0].s))) return;
+    if (d > TODAY || (ALL.length && d < FIRST_DAY)) return;
     state.day = isoDay(d); state.limit = 50; render();
   }
   $("prevDay").addEventListener("click", () => stepDay(-1));
@@ -1092,7 +1101,7 @@ __REPORT_JSON__
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
     const inMarks = document.activeElement.closest && document.activeElement.closest("#timeline, .spark");
     if (!typing && !inMarks && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")
-        && (document.activeElement === document.body || document.activeElement.closest(".daynav"))) {
+        && (document.activeElement === document.body || document.activeElement === $("sub") || document.activeElement.closest(".daynav"))) {
       e.preventDefault(); stepDay(e.key === "ArrowLeft" ? -1 : 1); return;
     }
     if (e.key !== "Escape") return;
@@ -1104,7 +1113,7 @@ __REPORT_JSON__
   ["(max-width: 560px)", "(max-width: 700px)"].forEach(q => window.matchMedia(q).addEventListener("change", () => { if (ALL.length) render(); }));
 
   $("meta").textContent = R.generated ? `Snapshot from ${new Date(R.generated * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} · run safari-time report to refresh` : "";
-  const firstDay = ALL.length ? isoDay(ALL[0].s) : isoDay(NOW);
+  const firstDay = ALL.length ? isoDay(FIRST_DAY) : isoDay(NOW);
   $("day").min = firstDay; $("day").max = isoDay(NOW);
 
   if (!ALL.length) { renderFirstRun(); return; }
