@@ -1,0 +1,121 @@
+#!/bin/bash
+# safari-time - look at what the tracker recorded.
+#
+#   safari-time report [DAYS]   build the dashboard and open it (default: last 90 days)
+#   safari-time today           time per site today, in the terminal
+#   safari-time week            time per site over the last 7 days
+#   safari-time log [N]         the last N visits with start and end times (default 30)
+#   safari-time export [FILE]   all visits as CSV (default: stdout)
+#   safari-time status          is the tracker running, and what did it see last
+
+set -u
+
+DATA_DIR="${SAFARI_TIME_HOME:-$HOME/.safari-time}"
+DB="$DATA_DIR/history.db"
+SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+TEMPLATE="$SELF_DIR/dashboard.html"
+LABEL="com.safari-time.tracker"
+
+db() { sqlite3 -cmd ".timeout 3000" "$DB" "$@"; }
+
+need_db() {
+  if [ ! -f "$DB" ]; then
+    echo "No data yet ($DB not found). Is the tracker installed? Run ./install.sh" >&2
+    exit 1
+  fi
+}
+
+# Time per site since a given unix timestamp.
+per_site() {
+  local since="$1"
+  if [ "$(db "SELECT COUNT(*) FROM visits WHERE end_ts > $since AND end_ts > start_ts;")" = "0" ]; then
+    echo "Nothing recorded in this period yet."
+    return
+  fi
+  db -column -header <<SQL
+SELECT domain AS site,
+       printf('%3dh %02dm %02ds', total/3600, total%3600/60, total%60) AS time,
+       visits
+FROM (SELECT domain, SUM(MIN(end_ts, strftime('%s','now')) - MAX(start_ts, $since)) AS total, COUNT(*) AS visits
+      FROM visits WHERE end_ts > $since GROUP BY domain)
+WHERE total > 0
+ORDER BY total DESC LIMIT 25;
+SELECT printf('Total: %dh %02dm', SUM(MAX(0, end_ts - MAX(start_ts, $since)))/3600,
+                                   SUM(MAX(0, end_ts - MAX(start_ts, $since)))%3600/60) AS ''
+FROM visits WHERE end_ts > $since;
+SQL
+}
+
+start_of_today() { date -j -v0H -v0M -v0S +%s 2>/dev/null || date -d 'today 00:00' +%s; }
+
+cmd="${1:-report}"
+[ $# -gt 0 ] && shift
+
+case "$cmd" in
+  today)
+    need_db
+    per_site "$(start_of_today)"
+    ;;
+
+  week)
+    need_db
+    per_site $(( $(start_of_today) - 6 * 86400 ))
+    ;;
+
+  log)
+    need_db
+    n="${1:-30}"
+    db -column -header <<SQL
+SELECT datetime(start_ts,'unixepoch','localtime') AS start,
+       time(end_ts,'unixepoch','localtime') AS "end",
+       printf('%dm %02ds', (end_ts-start_ts)/60, (end_ts-start_ts)%60) AS duration,
+       domain AS site,
+       substr(title, 1, 60) AS page
+FROM visits ORDER BY start_ts DESC LIMIT $((n + 0));
+SQL
+    ;;
+
+  export)
+    need_db
+    out="${1:-/dev/stdout}"
+    db -csv -header "SELECT datetime(start_ts,'unixepoch','localtime') AS start, datetime(end_ts,'unixepoch','localtime') AS end, end_ts-start_ts AS seconds, domain, url, title FROM visits ORDER BY start_ts;" > "$out"
+    ;;
+
+  report)
+    need_db
+    days="${1:-90}"
+    since=$(( $(date +%s) - (days + 0) * 86400 ))
+    out="$DATA_DIR/dashboard.html"
+    json="$DATA_DIR/.visits.json"
+    db "SELECT COALESCE(json_group_array(json_array(start_ts, end_ts, domain, url, title)), '[]')
+        FROM (SELECT * FROM visits WHERE end_ts >= $since AND end_ts > start_ts ORDER BY start_ts);" \
+      | sed 's#</#<\\/#g' > "$json"
+    awk -v f="$json" '
+      $0 == "__VISITS_JSON__" { while ((getline line < f) > 0) print line; next }
+      { print }' "$TEMPLATE" > "$out"
+    rm -f "$json"
+    echo "Dashboard: $out"
+    if command -v open >/dev/null; then open "$out"; fi
+    ;;
+
+  status)
+    if launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
+      echo "Tracker: running"
+    else
+      echo "Tracker: NOT running (run ./install.sh)"
+    fi
+    if [ -f "$DB" ]; then
+      db "SELECT 'Visits recorded: ' || COUNT(*) FROM visits;"
+      db "SELECT 'Last seen: ' || datetime(end_ts,'unixepoch','localtime') || '  ' || domain || '  ' || substr(title,1,60) FROM visits ORDER BY end_ts DESC LIMIT 1;"
+    fi
+    if [ -f "$DATA_DIR/tracker.log" ]; then
+      echo "Recent log:"
+      tail -n 5 "$DATA_DIR/tracker.log" | sed 's/^/  /'
+    fi
+    ;;
+
+  *)
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+    exit 1
+    ;;
+esac
