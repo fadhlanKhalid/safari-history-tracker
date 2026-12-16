@@ -35,12 +35,11 @@ git clone https://github.com/fadhlanKhalid/safari-history-tracker.git
 cd safari-history-tracker && ./install.sh
 ```
 
-The installer starts the tracker, adds a `safari-time` command and then waits
-for you to switch to Safari. macOS will ask whether **"bash"** (or
-**"osascript"**) may control **"Safari"**: click **OK**. The installer confirms
-when recording works; press Enter to skip the wait. If `~/.local/bin` isn't on
-your PATH yet, it offers to add it to your shell's startup file (the uninstaller
-takes that line out again).
+The installer starts the tracker and waits for you to switch to Safari. macOS
+will ask whether **"bash"** (or **"osascript"**) may control **"Safari"**:
+click **OK**. The installer confirms when recording works (press Enter to skip
+the wait), then **opens your dashboard in Safari. Bookmark it (⌘D)**. That's
+the last time you need the terminal.
 
 > **What that permission means.** The tracker is a script, so macOS names the
 > program that runs it, not the tracker. The grant applies to that program, so
@@ -49,12 +48,47 @@ takes that line out again).
 
 The tracker starts by itself at every login.
 
-## Use
+## The dashboard
+
+Open the bookmark whenever you like. It's a live page: while it's open it
+updates itself every 30 seconds without reloading, so your scroll position,
+filters and search stay put. The corner shows **Live · updated 12s ago ·
+Recording github.com now**. It holds all of your history, from the first day
+the tracker ran.
+
+In it you can:
+
+- pick a range or a single day (‹ › or the arrow keys step through days; a
+  single day zooms in on the hours you were browsing),
+- on "All" (or any range over a month), see every day as a square in a
+  calendar, darker for more time, and click one to open that day,
+- click a site (in the list or the legend) to focus on it, and press Esc to go back,
+- search titles and URLs (a chip shows the search is on; × clears it),
+- hover over the timeline to see each visit, or Tab into it and use the arrow keys,
+- bookmark a view: the address keeps the filters.
+
+If something is wrong, the page says so at the top: macOS blocking access to
+Safari (with a button to the right settings page), the tracker not updating,
+or invalid settings.
+
+**How it works without a server.** The page is a file,
+`~/.safari-time/dashboard.html`. Next to it the tracker keeps two small data
+files: `data-history.js` (every visit before today, rewritten once a day) and
+`data-today.js` (today's visits and the tracker's status, rewritten every 30
+seconds). The page re-reads them. Nothing leaves your Mac. A year of heavy
+browsing is about 10 MB and opens in well under a second.
+
+## Commands (optional)
+
+Everything is in the dashboard, but if you like the terminal there's also a
+`safari-time` command. If `~/.local/bin` isn't on your PATH yet, the installer
+offers to add it to your shell's startup file (the uninstaller takes that line
+out again).
 
 | Command | What it does |
 |---|---|
 | `safari-time` | Today's time per site, in the terminal |
-| `safari-time report` | Opens the dashboard for the last 90 days. `report 7` or `report all` change the period; `--no-open` only writes the file. |
+| `safari-time report` | Opens the dashboard in Safari (it also brings its data files up to date) |
 | `safari-time today` / `yesterday` | Time per site today or yesterday, in the terminal |
 | `safari-time week` | Time per site over the last 7 days |
 | `safari-time day 2026-03-14` | Time per site on one day (`day yesterday`, `day -3`; no date = today) |
@@ -66,18 +100,6 @@ The tracker starts by itself at every login.
 | `safari-time restart` | Restart the tracker and confirm it came back |
 | `safari-time uninstall` | Stop and remove the tracker; it asks whether to delete your history too |
 | `safari-time version` | The installed version |
-
-The dashboard is a snapshot: run `safari-time report` again to refresh it. In
-it you can:
-
-- pick a range or a single day (‹ › or the arrow keys step through days; a
-  single day zooms in on the hours you were browsing),
-- on "All" (or any range over a month), see every day as a square in a
-  calendar, darker for more time, and click one to open that day,
-- click a site (in the list or the legend) to focus on it, and press Esc to go back,
-- search titles and URLs (a chip shows the search is on; × clears it),
-- hover over the timeline to see each visit, or Tab into it and use the arrow keys,
-- bookmark a view: the address keeps the filters.
 
 ## Settings
 
@@ -102,7 +124,7 @@ settings, never run as a script. Invalid values fall back to the defaults, and
 
 ## Troubleshooting
 
-Run `safari-time status`. It tells you:
+The dashboard shows most problems at the top. For more detail, run `safari-time status`. It tells you:
 
 - **"macOS is blocking access to Safari's tabs"**: open *System Settings →
   Privacy & Security → Automation*, find **bash** (or **osascript**), turn on
@@ -114,8 +136,8 @@ Run `safari-time status`. It tells you:
 - **"Some settings … are invalid"**: run `safari-time config --edit`. Each line
   is `NAME=number`, e.g. `INTERVAL=10`. Re-running `./install.sh` also resets
   invalid values to the defaults.
-- **"Tracker not running"** or **"keeps restarting"**: run `./install.sh`
-  again. Its log is `~/.safari-time/tracker.log`.
+- **"Tracker not running"** or **"keeps restarting"** (the dashboard says
+  "Not updating"): run `./install.sh` again. Its log is `~/.safari-time/tracker.log`.
 
 ## Notes
 
@@ -124,11 +146,8 @@ Run `safari-time status`. It tells you:
 - Only the tab in front counts. Local files (`file://`) are listed as "Local
   files"; the dashboard itself is never counted.
 - Times are accurate to a few seconds. While you stay on one page, its time is
-  saved every 15 seconds; the commands and a fresh report still count it up to
-  the moment you run them.
-- The dashboard is a file in `~/.safari-time/dashboard.html`. If you reopen it
-  more than an hour after making it, it tells you it's a snapshot, and "so far
-  today" comparisons use the time it was made.
+  saved every 15 seconds; the dashboard and the commands still count it up to
+  their last update.
 
 ## Uninstall
 

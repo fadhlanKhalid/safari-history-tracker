@@ -224,6 +224,9 @@ last_title=""
 last_end=0       # end time kept in memory, written every FLUSH_EVERY seconds
 last_flush=0
 last_ts=0
+last_data=0      # when the dashboard's data files were last refreshed
+data_access=""
+data_pid=""
 video_kept=0   # 1 = the last check counted only because a video was playing
 
 flush() {  # write the current visit's end (and title) to the database
@@ -308,6 +311,16 @@ while true; do
   [ $present -eq 1 ] && [ "$IDLE" -ge "$IDLE_LIMIT" ] && video_kept=1
   last_ts=$now
   write_state "$now"
+  # The live dashboard: refresh its data files every 30 s and as soon as
+  # Safari access changes (in the background, so checks keep their pace).
+  if [ $((now - last_data)) -ge 30 ] || [ "$SAFARI_ACCESS" != "$data_access" ]; then
+    if [ -z "$data_pid" ] || ! kill -0 "$data_pid" 2>/dev/null; then
+      flush "$last_end" "$now"
+      last_state=""; write_state "$now"     # fresh state, so the page shows the current visit
+      [ -f "$DATA_DIR/safari-time" ] && { bash "$DATA_DIR/safari-time" _data $( [ "$last_data" -eq 0 ] && echo all) >/dev/null 2>>"$DATA_DIR/tracker.log" & data_pid=$!; }
+      last_data=$now; data_access=$SAFARI_ACCESS
+    fi
+  fi
   sleep "$INTERVAL" &
   wait $!   # (so a stop signal is handled right away)
 done

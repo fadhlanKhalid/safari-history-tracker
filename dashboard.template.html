@@ -47,7 +47,10 @@
   h2 { font-size: 15px; margin: 0; font-weight: 600; }
   .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; margin-bottom: 18px; }
   .sub { color: var(--text-2); margin: 2px 0 0; }
-  .meta { color: var(--text-2); font-size: 12.5px; }
+  .meta { color: var(--text-2); font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .livedot { width: 8px; height: 8px; border-radius: 50%; background: var(--axis); flex: none; }
+  .livedot.on { background: var(--s3); box-shadow: 0 0 0 3px color-mix(in srgb, var(--s3) 25%, transparent); }
+  .btnlink { display: inline-block; margin-top: 4px; color: var(--text); font-weight: 600; }
   code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--hover); padding: 1px 5px; border-radius: 4px; }
 
   .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; }
@@ -309,26 +312,21 @@
 
 <div id="tip" role="tooltip"></div>
 
-<script>
-window.REPORT =
-__REPORT_JSON__
-;
-</script>
+<!-- The tracker keeps these two files next to this page up to date:
+     data-history.js (every day before today, rewritten once a day) and
+     data-today.js (today, plus the tracker's status, rewritten every 30 s). -->
+<script src="data-history.js"></script>
+<script src="data-today.js"></script>
 <script>
 (function () {
   "use strict";
-  const R = window.REPORT || { visits: [] };
-  const NOW = Date.now() / 1000;
-  // The data stops when the snapshot was made; "so far today" comparisons and
-  // the now line use that moment, not the moment the page is opened.
-  const DATA_END = Math.min(NOW, R.generated || NOW);
-  const LATE = NOW - DATA_END > 3600;   // reopened well after it was made
-  // [start, end, domain, url, title]
-  const ALL = (R.visits || []).map(v => ({ s: v[0], e: v[1], d: v[2] || "(unknown)", u: v[3] || "", t: v[4] || "", h: null }));
+  // ---------- live data ----------
+  // Everything below is recomputed by setData() each time new data arrives.
+  let NOW, DATA_END, TODAY, FIRST_DAY, MAXLEN = 0;
+  let ALL = [];          // every visit, oldest first: { s, e, d (site), u (url), t (title) }
+  let T = null;          // the latest data-today.js: { generated, status, visits }
+  let COLOR = new Map(); // site -> color; fixed for the life of the page so colors never shuffle
   const hay = v => v.h || (v.h = (v.t + "\n" + v.u + "\n" + v.d).toLowerCase());   // search text, built once
-  const LOADED_FROM = R.since || (ALL.length ? ALL[0].s : NOW);
-  // The earliest day this report fully covers (a visit may start before "since").
-  const OLDER_DATA = R.first && R.first < LOADED_FROM;
 
   const minOf = (vs, f) => { let m = Infinity; for (const v of vs) { const x = f(v); if (x < m) m = x; } return m; };
   const maxOf = (vs, f) => { let m = -Infinity; for (const v of vs) { const x = f(v); if (x > m) m = x; } return m; };
@@ -338,7 +336,6 @@ __REPORT_JSON__
   // outside those 7 borrows the 8th color so it never turns grey.
   // ALL is sorted by start; with the longest visit known, a date range maps to
   // one slice of it (binary search), so filtering doesn't scan a year of data.
-  const MAXLEN = maxOf(ALL, v => v.e - v.s);
   function firstIndex(a) {   // first visit that could still be running at time a
     let lo = 0, hi = ALL.length; const t = a - MAXLEN;
     while (lo < hi) { const m = (lo + hi) >> 1; if (ALL[m].s < t) lo = m + 1; else hi = m; }
@@ -354,7 +351,6 @@ __REPORT_JSON__
     eachIn(a, b, v => totals.set(v.d, (totals.get(v.d) || 0) + Math.min(v.e, b) - Math.max(v.s, a)));
     return [...totals.entries()].sort((x, y) => y[1] - x[1]).map(x => x[0]);
   }
-  const COLOR = new Map(rankSites(-Infinity, Infinity).slice(0, 7).map((d, i) => [d, `var(--s${i + 1})`]));
   let rangeRanked = [];   // sites in the chosen dates, most time first
   // The 8th color goes to the focused site if it has none, else to the
   // biggest uncolored site in the chosen dates, so a day's #2 is never grey.
@@ -395,8 +391,26 @@ __REPORT_JSON__
   const fmtDayLong = fmt({ weekday: "long", month: "long", day: "numeric", year: "numeric" });
   const isoDay = ts => { const d = new Date(ts * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   const fromIso = s => new Date(s + "T00:00:00").getTime() / 1000;
-  const TODAY = startOfDay(NOW);
-  const FIRST_DAY = ALL.length ? Math.max(startOfDay(ALL[0].s), R.since ? startOfDay(R.since) : -Infinity) : TODAY;
+
+  function setData() {
+    NOW = Date.now() / 1000;
+    T = window.ST_TODAY || null;
+    const H = window.ST_HISTORY || null;
+    // Rows are [id, start, end, site, url, title]. A visit that crosses
+    // midnight is in both files; the newer copy (today's) wins.
+    const rows = new Map();
+    for (const f of [H, T]) if (f && f.visits) for (const v of f.visits) rows.set(v[0], v);
+    ALL = [...rows.values()].filter(v => v[2] > v[1]).sort((x, y) => x[1] - y[1])
+      .map(v => ({ s: v[1], e: v[2], d: v[3] || "(unknown)", u: v[4] || "", t: v[5] || "", h: null }));
+    // "So far today" comparisons and the now line use the moment the data was written.
+    DATA_END = Math.min(NOW, (T && T.generated) || NOW);
+    TODAY = startOfDay(NOW);
+    FIRST_DAY = ALL.length ? startOfDay(ALL[0].s) : TODAY;
+    MAXLEN = ALL.length ? maxOf(ALL, v => v.e - v.s) : 0;
+    if (!COLOR.size && ALL.length) COLOR = new Map(rankSites(-Infinity, Infinity).slice(0, 7).map((d, i) => [d, `var(--s${i + 1})`]));
+    $("day").min = ALL.length ? isoDay(FIRST_DAY) : isoDay(NOW);
+    $("day").max = isoDay(NOW);
+  }
   const narrow = () => window.matchMedia("(max-width: 700px)").matches;
 
   function bounds() {
@@ -530,17 +544,7 @@ __REPORT_JSON__
     $("sub").textContent = days === 1 ? fmtDayLong(a) : `${fd(a)} – ${fd(addDays(b, -1))} · ${days} days`;
 
     const notice = $("notice"), notes = [];
-    if (R.generated && (startOfDay(R.generated) < TODAY || LATE)) {
-      const when = startOfDay(R.generated) < TODAY ? fmtDayLong(R.generated) : `${fmtTime(R.generated)} today`;
-      const p = el("div"); p.append(document.createTextNode(`This is a snapshot from ${when}; later browsing isn't in it. For current numbers, run `),
-        el("code", null, "safari-time report"), document.createTextNode("."));
-      notes.push(p);
-    }
-    if (OLDER_DATA && a < LOADED_FROM) {
-      const p = el("div"); p.append(document.createTextNode(`This report only includes visits since ${fmtDayLong(LOADED_FROM)}. For older history, run `),
-        el("code", null, "safari-time report all"), document.createTextNode("."));
-      notes.push(p);
-    }
+    notes.push(...statusNotes());
     if (clampNote) { notes.push(el("div", null, clampNote)); clampNote = ""; }
     notice.replaceChildren(...notes);
     notice.classList.toggle("on", notes.length > 0);
@@ -690,12 +694,12 @@ __REPORT_JSON__
     // today is compared with yesterday up to the same hour).
     const elapsed = Math.min(b, DATA_END) - a, pa = a - (b - a), partial = b > DATA_END;
     let delta = "";
-    if (pa >= LOADED_FROM && (R.first || Infinity) <= pa && elapsed > 0) {
+    if (ALL.length && ALL[0].s <= pa && elapsed > 0) {
       const prev = sum(select(pa, pa + elapsed, true));
       if (prev > 0) {
         const p = Math.round(100 * (total - prev) / prev);
         const label = days === 1 ? (state.range === "today" && !state.day ? "yesterday" : "the day before") : `prior ${days} days`;
-        delta = `${p > 0 ? "↑" : p < 0 ? "↓" : "="} ${Math.abs(p)}% vs ${label}${partial && days === 1 ? (LATE ? ` by ${fmtTime(DATA_END)}` : " by this time") : ""}`;
+        delta = `${p > 0 ? "↑" : p < 0 ? "↓" : "="} ${Math.abs(p)}% vs ${label}${partial && days === 1 ? " by this time" : ""}`;
       }
     }
     const active = new Set(vs.map(v => startOfDay(v.s))).size;
@@ -985,7 +989,7 @@ __REPORT_JSON__
           best.focus({ preventScroll: true });
         } else hideTip();
       });
-      if (ds === TODAY && DATA_END < we) { const nl = el("div", "nowl"); nl.style.left = pos(DATA_END); nl.title = LATE ? `Snapshot taken ${fmtTime(DATA_END)}` : "Now"; strip.append(nl); }
+      if (ds === TODAY && DATA_END < we) { const nl = el("div", "nowl"); nl.style.left = pos(DATA_END); nl.title = "Now"; strip.append(nl); }
       const tot = sum(list);
       const label = el("div", "tl-day" + (ds === TODAY ? " today" : ""), ds === TODAY ? "Today" : (n ? fmtDayShort(ds) : fmtDay(ds)));
       label.title = fmtDayLong(ds);
@@ -1080,14 +1084,15 @@ __REPORT_JSON__
   function renderFirstRun() {
     $("app").hidden = true;
     const box = $("firstRun"); box.hidden = false;
+    const sn = statusNotes();
+    if (sn.length) { const n = el("div", "notice on"); n.append(...sn); box.replaceChildren(n); return; }
     const wrap = el("div", "empty");
     wrap.append(el("h2", null, "Nothing recorded yet"));
     wrap.append(el("p", null, "The tracker counts time only while Safari is the app in front and you are using the Mac."));
     const ol = el("ol");
     const li1 = el("li"); li1.append(document.createTextNode("Switch to Safari and browse for a minute. If macOS asks to let “bash” (or “osascript”) control Safari, click OK."));
-    const li2 = el("li"); li2.append(document.createTextNode("Check it's recording: "), el("code", null, "safari-time status"));
-    const li3 = el("li"); li3.append(document.createTextNode("Open this page again: "), el("code", null, "safari-time report"));
-    ol.append(li1, li2, li3);
+    const li2 = el("li"); li2.append(document.createTextNode("Come back to this page (bookmark it with ⌘D). It fills in by itself within half a minute."));
+    ol.append(li1, li2);
     wrap.append(ol);
     box.replaceChildren(wrap);
   }
@@ -1144,14 +1149,116 @@ __REPORT_JSON__
   // Layout changes only at these widths; re-render just then (not on every resize).
   ["(max-width: 560px)", "(max-width: 700px)"].forEach(q => window.matchMedia(q).addEventListener("change", () => { if (ALL.length) render(); }));
 
-  $("meta").textContent = R.generated ? `Snapshot from ${new Date(R.generated * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} · run safari-time report to refresh` : "";
-  const firstDay = ALL.length ? isoDay(FIRST_DAY) : isoDay(NOW);
-  $("day").min = firstDay; $("day").max = isoDay(NOW);
-
-  if (!ALL.length) { renderFirstRun(); return; }
-  if (!loadHash()) {
-    if (!ALL.some(v => v.e > TODAY)) state.range = ALL.some(v => v.e > addDays(TODAY, -6)) ? "7" : "all";
+  // ---------- tracker status (from data-today.js) ----------
+  const STALE = 180;   // seconds without an update before the page says so
+  const ago = sec => sec < 60 ? `${Math.max(0, Math.round(sec))}s ago` : sec < 3600 ? `${Math.round(sec / 60)} min ago` : `at ${fmtTime(Date.now() / 1000 - sec)}`;
+  function statusNotes() {
+    const out = [];
+    const note = (title, text, link) => {
+      const d = el("div"); d.append(el("b", null, title + " "), document.createTextNode(text));
+      if (link) { const a = el("a", "btnlink", link[0]); a.href = link[1]; d.append(document.createTextNode(" "), a); }
+      out.push(d);
+    };
+    if (!T) {
+      note("Waiting for the tracker.", "This page fills in by itself once the tracker is running. If it stays empty, the tracker isn't installed: run the installer once (see the README).");
+      return out;
+    }
+    const st = T.status || {}, age = Date.now() / 1000 - T.generated;
+    if (age > STALE) {
+      note(`Not updated since ${fmtTime(T.generated)}${startOfDay(T.generated) < startOfDay(Date.now() / 1000) ? ", " + fmtDayLong(T.generated) : ""}.`,
+        "If your Mac was asleep, it catches up within a minute. If not, the tracker has stopped: restarting your Mac starts it again, or run the installer once more.");
+    }
+    if (st.safari === "denied") {
+      note("macOS is blocking access to Safari, so nothing is being recorded.",
+        "Open System Settings → Privacy & Security → Automation, find “bash” (or “osascript”) and turn on Safari. Recording resumes by itself.",
+        ["Open Automation settings", "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation"]);
+    } else if (st.safari === "error") {
+      note("The tracker couldn't read Safari's tabs at its last check.", "This usually clears up by itself; if it doesn't, restart Safari.");
+    }
+    if (st.config_ok === 0) note("Some settings are invalid, so defaults are used for them:", st.config_errors || "see tracker.log in the same folder as this page.");
+    return out;
   }
+  function renderLive() {
+    const m = $("meta"); m.replaceChildren();
+    if (!T) { m.textContent = "Waiting for the tracker…"; return; }
+    const age = Date.now() / 1000 - T.generated, live = age <= STALE;
+    const acc = T.status && T.status.safari, blocked = acc === "denied" || acc === "error";
+    const dot = el("span", "livedot" + (live && !blocked ? " on" : ""));
+    m.append(dot, document.createTextNode(live ? `Live · updated ${ago(age)}` : `Not updating · last update ${ago(age)}`));
+    const cur = T.status && T.status.current;
+    if (live && blocked) m.append(document.createTextNode(" · Not recording"));
+    else if (live && cur && cur.site) m.append(document.createTextNode(` · Recording ${cur.site} now`));
+  }
+
+  // ---------- refreshing ----------
+  // Re-reads data-today.js every 30 s (and data-history.js when a new day
+  // starts) and redraws only when something changed, keeping the view as is.
+  const REFRESH = 30000;
+  function loadScript(name, bust) {
+    return new Promise(res => {
+      const sc = document.createElement("script");
+      sc.src = bust ? `${name}?t=${Date.now()}` : name;
+      sc.onload = () => { sc.remove(); res(true); };
+      sc.onerror = () => { sc.remove(); res(false); };
+      document.head.append(sc);
+    });
+  }
+  const load = async name => (await loadScript(name, true)) || loadScript(name, false);
+  let sig = "";
+  const signature = () => {
+    const f = window.ST_TODAY, h = window.ST_HISTORY;
+    if (!f) return "none";
+    let e = 0; for (const v of f.visits || []) e += v[2];
+    return [startOfDay(Date.now() / 1000), h ? h.day : "", (h && h.visits || []).length, (f.visits || []).length, e,
+            JSON.stringify(f.status || {}), Math.floor((Date.now() / 1000 - f.generated) / STALE)].join("|");
+  };
+  let pending = false;
+  function redraw() {
+    // Don't pull the page out from under a tooltip being read; try again shortly.
+    if (tip.style.display === "block") { pending = true; return; }
+    pending = false;
+    const first = !ALL.length;
+    // Keep the reader's place: scroll position and the focused control.
+    const x = window.scrollX, y = window.scrollY, act = document.activeElement;
+    const actId = act && act.id, actKey = act && act.dataset && (act.dataset.day || act.dataset.site || act.dataset.key);
+    setData();
+    if (!ALL.length) { renderFirstRun(); }
+    else {
+      $("app").hidden = false; $("firstRun").hidden = true;
+      if (first) chooseStart();
+      render();
+    }
+    renderLive();
+    if (!first) window.scrollTo(x, y);
+    if (act && !document.contains(act)) {
+      let el = actId ? document.getElementById(actId) : null;
+      if (!el && actKey) el = document.querySelector('[data-day="' + CSS.escape(actKey) + '"],[data-site="' + CSS.escape(actKey) + '"],[data-key="' + CSS.escape(actKey) + '"]');
+      if (el) el.focus({ preventScroll: true });
+    }
+  }
+  async function refresh() {
+    await load("data-today.js");
+    const f = window.ST_TODAY, h = window.ST_HISTORY;
+    if (f && (!h || h.day !== f.history_day)) await load("data-history.js");
+    const now = signature();
+    if (now !== sig || pending) { sig = now; redraw(); } else renderLive();
+  }
+  setInterval(() => { if (!document.hidden) refresh(); }, REFRESH);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+  setInterval(renderLive, 5000);   // keep "updated 12s ago" current between refreshes
+  document.addEventListener("pointerdown", () => { if (pending) setTimeout(redraw, 0); });
+
+  function chooseStart() {
+    if (!loadHash()) {
+      if (!ALL.some(v => v.e > TODAY)) state.range = ALL.some(v => v.e > addDays(TODAY, -6)) ? "7" : "all";
+    }
+  }
+
+  setData();
+  sig = signature();
+  renderLive();
+  if (!ALL.length) { renderFirstRun(); return; }
+  chooseStart();
   render();
 })();
 </script>

@@ -86,7 +86,8 @@ chmod 700 "$DEST"
 cp "$SRC/tracker.sh" "$SRC/safari-time" "$SRC/uninstall.sh" "$SRC/dashboard.template.html" "$DEST/"
 chmod 700 "$DEST/tracker.sh" "$DEST/safari-time" "$DEST/uninstall.sh"
 chmod 600 "$DEST/dashboard.template.html"
-for f in history.db history.db-wal history.db-shm tracker.log dashboard.html state; do
+cp "$SRC/dashboard.template.html" "$DEST/dashboard.html"   # the live page (it reads data-*.js beside it)
+for f in history.db history.db-wal history.db-shm tracker.log dashboard.html data-history.js data-today.js state; do
   [ -f "$DEST/$f" ] && chmod 600 "$DEST/$f"
 done
 
@@ -216,6 +217,20 @@ else
   CMD="~/.local/bin/safari-time"
 fi
 
+# The live dashboard: opened once in Safari so it can be bookmarked; it then
+# updates itself while the tracker runs. No terminal needed after this.
+show_dashboard() {
+  bash "$DEST/safari-time" _data all >/dev/null 2>&1 || true
+  echo
+  echo "${B}Your dashboard:${R} $DEST/dashboard.html"
+  if command -v open >/dev/null 2>&1 && open -a Safari "$DEST/dashboard.html" 2>/dev/null; then
+    echo "It's open in Safari now. ${B}Bookmark it (⌘D)${R} and open the bookmark whenever you like:"
+  else
+    echo "Open that file in Safari and ${B}bookmark it (⌘D)${R}:"
+  fi
+  echo "it updates itself every 30 seconds, with all of your history."
+}
+
 # --- one-time macOS permission ------------------------------------------------
 if [ "$PREV_ACCESS" = "ok" ]; then
   # Allowed before; confirm with the new run rather than trusting the old state.
@@ -228,17 +243,15 @@ if [ "$PREV_ACCESS" = "ok" ]; then
   case "$now_access" in
     ok)
       echo "${GRN}✓${R} Safari access confirmed. Updated and recording."
-      echo "  ${B}$CMD${R} shows today's time, ${B}$CMD report${R} opens the dashboard, ${B}$CMD status${R} checks the tracker."
-      exit 0 ;;
+      show_dashboard; exit 0 ;;
     denied)
       echo "${RED}✗${R} Updated, but macOS now blocks access to Safari."
       echo "  Open System Settings > Privacy & Security > Automation, find \"bash\" (or \"osascript\") and turn on \"Safari\"."
-      echo "  Recording then resumes by itself within a few seconds."
-      exit 0 ;;
+      echo "  Recording then resumes by itself within a few seconds. The dashboard shows when it does."
+      show_dashboard; exit 0 ;;
     *)
       echo "${GRN}✓${R} Updated. Safari access was allowed before; it's checked again the next time Safari is in front."
-      echo "  ${B}$CMD status${R} confirms it. ${B}$CMD report${R} opens the dashboard."
-      exit 0 ;;
+      show_dashboard; exit 0 ;;
   esac
 fi
 echo
@@ -265,18 +278,17 @@ done
 [ -t 1 ] && printf "\r%-72s\r" ""
 case "$result" in
   ok)
-    echo "${GRN}✓${R} Recording. Browse as usual, then:"
-    echo "    ${B}$CMD${R}          today's time per site"
-    echo "    ${B}$CMD report${R}   the dashboard (timeline, sites, every visit)" ;;
+    echo "${GRN}✓${R} Recording. Browse as usual." ;;
   denied)
     echo "${RED}✗${R} macOS blocked access to Safari."
     echo "  Open System Settings > Privacy & Security > Automation, find \"bash\" (or \"osascript\") and turn on \"Safari\"."
-    echo "  Recording then resumes by itself within a few seconds."
+    echo "  Recording then resumes by itself within a few seconds; the dashboard shows when it does."
     echo "  ${DIM}If \"bash\" isn't in that list, see Troubleshooting in the README.${R}" ;;
   timeout)
-    echo "Didn't see Safari in time; that's fine. The next time you open a page in Safari, macOS will ask for the permission;"
-    echo "then check that it's recording with: ${B}$CMD status${R}" ;;
+    echo "Didn't see Safari in time; that's fine. The next time you open a page in Safari, macOS will ask for the permission."
+    echo "The dashboard shows whether it's recording." ;;
   *)
-    echo "No problem. The next time you open a page in Safari, macOS will ask for the permission;"
-    echo "then check that it's recording with: ${B}$CMD status${R}" ;;
+    echo "No problem. The next time you open a page in Safari, macOS will ask for the permission."
+    echo "The dashboard shows whether it's recording." ;;
 esac
+show_dashboard

@@ -3,7 +3,7 @@
 #
 # Usage:
 #   safari-time                         today's time per site
-#   safari-time report [DAYS|all]       open the dashboard (default 90 days; --no-open just writes it)
+#   safari-time report                  open the live dashboard (it updates itself; bookmark it)
 #   safari-time today | yesterday | week
 #                                       time per site (week = last 7 days)
 #   safari-time day [DATE]              one day: YYYY-MM-DD, yesterday or -3 (default today)
@@ -35,7 +35,7 @@ STATE="$DATA_DIR/state"
 LOGFILE="$DATA_DIR/tracker.log"
 TEMPLATE="$SELF_DIR/dashboard.template.html"
 LABEL="com.safari-time.tracker"
-VERSION="1.1"
+VERSION="1.2"
 
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then B=$'\033[1m'; DIM=$'\033[2m'; GRN=$'\033[32m'; RED=$'\033[31m'; YEL=$'\033[33m'; R=$'\033[0m'
 else B=""; DIM=""; GRN=""; RED=""; YEL=""; R=""; fi
@@ -123,6 +123,46 @@ per_site() {  # since until label   (time per site in [since, until))
   }
 }
 
+sqlq() { printf '%s' "$1" | sed "s/'/''/g"; }   # text for inside '...' in SQL
+
+# Puts the dashboard page next to the data (only when the template changed).
+install_page() {
+  local out="$DATA_DIR/dashboard.html"
+  [ -s "$TEMPLATE" ] && [ -r "$TEMPLATE" ] || die "dashboard template missing or empty ($TEMPLATE). Re-run ./install.sh"
+  grep -q 'data-today.js' "$TEMPLATE" || die "dashboard template is damaged ($TEMPLATE). Re-run ./install.sh"
+  [ "$TEMPLATE" -ef "$out" ] && return 0
+  cmp -s "$TEMPLATE" "$out" && return 0
+  cp "$TEMPLATE" "$out.tmp" && mv -f "$out.tmp" "$out" || die "could not write $out"
+}
+
+# The live dashboard reads two files next to it (plain JavaScript, so a page
+# opened from disk may load them; a web page can't read other local files):
+#   data-history.js  every visit before today; rewritten when a new day starts
+#   data-today.js    today's visits and the tracker's status; rewritten each call
+# Rows are [id, start, end, site, url, title]. Both are written to a temp file
+# first, so the page never reads half a file.
+write_data() {  # [all]  ("all" also rewrites the history file)
+  local today day hist todayf errs cur st rows
+  today=$(days_ago_midnight 0); day=$(date +%Y-%m-%d)
+  hist="$DATA_DIR/data-history.js"; todayf="$DATA_DIR/data-today.js"
+  if [ "${1:-}" = "all" ] || [ ! -s "$hist" ] || [ "$(head -n 1 "$hist")" != "// day=$day" ]; then
+    rows=$(db "SELECT COALESCE(json_group_array(json_array(id, start_ts, end_ts, domain, url, title)), '[]')
+               FROM (SELECT * FROM $V WHERE start_ts < $today AND end_ts > start_ts ORDER BY start_ts);") || return 1
+    printf '// day=%s\nwindow.ST_HISTORY = {"day":"%s","visits":%s};\n' "$day" "$day" "$rows" > "$hist.tmp" &&
+      mv -f "$hist.tmp" "$hist" || return 1
+  fi
+  errs=""; [ -s "$DATA_DIR/config-errors" ] && errs=$(cat "$DATA_DIR/config-errors")
+  cur="null"
+  [ -n "$LIVE_ID" ] && cur=$(db "SELECT json_object('site', domain, 'since', start_ts) FROM visits WHERE id = $LIVE_ID;")
+  st=$(db "SELECT json_object('safari', '$(sqlq "$(state_get safari)")', 'config_ok', $( [ "$(state_get config_ok)" = 0 ] && echo 0 || echo 1),
+                              'config_errors', '$(sqlq "$errs")', 'interval', $(whole_or_0 "$(state_get interval)"), 'current', json('${cur:-null}'));") || return 1
+  rows=$(db "SELECT COALESCE(json_group_array(json_array(id, start_ts, end_ts, domain, url, title)), '[]')
+             FROM (SELECT * FROM $V WHERE end_ts > $today AND end_ts > start_ts ORDER BY start_ts);") || return 1
+  printf 'window.ST_TODAY = {"generated":%s,"history_day":"%s","status":%s,"visits":%s};\n' "$NOW_TS" "$day" "$st" "$rows" > "$todayf.tmp" &&
+    mv -f "$todayf.tmp" "$todayf"
+}
+whole_or_0() { case "$1" in ''|*[!0-9]*) echo 0 ;; *) echo "$1" ;; esac; }
+
 tracker_pid() {  # pid if the LaunchAgent is actually running
   launchctl print "gui/$(id -u)/$LABEL" 2>/dev/null | awk '/^\tpid = / { print $3; exit }'
 }
@@ -153,7 +193,7 @@ if [ -z "$cmd" ]; then
   need_db
   per_site "$(days_ago_midnight 0)" "$(date +%s)" "Today"
   echo
-  echo "${DIM}More: safari-time report (dashboard) · safari-time help${R}"
+  echo "${DIM}More: safari-time report (opens the live dashboard) · safari-time help${R}"
   exit 0
 fi
 
@@ -283,36 +323,18 @@ case "$cmd" in
 
   report)
     need_db
-    open_it=1; arg=90
-    for a in "$@"; do
-      case "$a" in --no-open|--print) open_it=0 ;; *) arg="$a" ;; esac
-    done
-    if [ "$arg" = "all" ]; then since=0
-    else
-      days=$(number_arg "$arg" 90 "DAYS") || exit 1
-      [ "$days" -le 3650 ] || die "DAYS can be at most 3650; for everything use: safari-time report all"
-      since=$(days_ago_midnight $((days - 1)))
-    fi
-    case "$since" in ''|*[!0-9]*) die "couldn't work out the start date for $arg days" ;; esac
-    [ -s "$TEMPLATE" ] && [ -r "$TEMPLATE" ] || die "dashboard template missing or empty ($TEMPLATE). Re-run ./install.sh"
-    grep -q '^__REPORT_JSON__$' "$TEMPLATE" || die "dashboard template is damaged ($TEMPLATE). Re-run ./install.sh"
+    open_it=1
+    for a in "$@"; do case "$a" in --no-open|--print) open_it=0 ;; esac; done   # (a DAYS argument is no longer needed: the page has everything)
+    install_page
+    write_data all || die "couldn't read $DB (is it busy or damaged?). Try again in a moment."
     out="$DATA_DIR/dashboard.html"
-    [ "$TEMPLATE" -ef "$out" ] && die "the dashboard template and the report are the same file. Re-run ./install.sh"
-    json=$(mktemp "$DATA_DIR/.report.XXXXXX") || die "cannot create a temp file in $DATA_DIR"
-    trap 'rm -f "$json"' EXIT
-    first=$(db "SELECT COALESCE(MIN(start_ts), 0) FROM $V;") || die "couldn't read $DB (is it busy or damaged?)"
-    {
-      printf '{"generated":%s,"since":%s,"first":%s,"visits":' "$(date +%s)" "$since" "$first"
-      db "SELECT COALESCE(json_group_array(json_array(start_ts, end_ts, domain, url, title)), '[]')
-          FROM (SELECT * FROM $V WHERE end_ts >= $since AND end_ts > start_ts ORDER BY start_ts);" || echo FAILED
-      printf '}'
-    } | sed 's/</\\u003c/g; s/>/\\u003e/g' > "$json"   # page titles can't break out of <script>
-    grep -q '^FAILED$' "$json" && die "couldn't read the visits from $DB (is it busy or damaged?). Nothing was changed; try again."
-    awk -v f="$json" '
-      $0 == "__REPORT_JSON__" { while ((getline line < f) > 0) print line; next }
-      { print }' "$TEMPLATE" > "$out.tmp" && mv -f "$out.tmp" "$out" || die "could not write $out"
     echo "Dashboard: $out"
-    if [ $open_it -eq 1 ] && command -v open >/dev/null; then open "$out"; fi
+    echo "${DIM}It updates itself every 30 seconds while the tracker runs. Bookmark it in Safari (⌘D) to come back any time.${R}"
+    if [ $open_it -eq 1 ] && command -v open >/dev/null; then open -a Safari "$out" 2>/dev/null || open "$out"; fi
+    ;;
+
+  _data)   # used by the tracker every 30 s: refresh the live dashboard's data files
+    [ -f "$DB" ] && write_data "${1:-}"
     ;;
 
   status)

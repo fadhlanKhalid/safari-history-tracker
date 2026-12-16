@@ -12,7 +12,7 @@ DEST="${DEST:-${SAFARI_TIME_HOME:-$HOME/.safari-time}}"
 
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 rm -f "$PLIST"
-rm -f "$DEST/tracker.sh" "$DEST/safari-time" "$DEST/uninstall.sh" "$DEST/dashboard.template.html" "$DEST/dashboard.html" "$DEST/state" "$DEST/.osascript.err" "$DEST/config-errors"
+rm -f "$DEST/tracker.sh" "$DEST/safari-time" "$DEST/uninstall.sh" "$DEST/dashboard.template.html" "$DEST/dashboard.html" "$DEST/data-history.js" "$DEST/data-today.js" "$DEST/data-history.js.tmp" "$DEST/data-today.js.tmp" "$DEST/state" "$DEST/.osascript.err" "$DEST/config-errors"
 for dir in "$HOME/.local/bin" "$HOME/bin" "/opt/homebrew/bin" "/usr/local/bin"; do
   link="$dir/safari-time"
   if [ -L "$link" ] && [ "$(readlink "$link")" = "$DEST/safari-time" ]; then rm -f "$link"; fi
