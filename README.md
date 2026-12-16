@@ -106,7 +106,7 @@ Run `safari-time status`. It tells you:
 
 - **"macOS is blocking access to Safari's tabs"**: open *System Settings →
   Privacy & Security → Automation*, find **bash** (or **osascript**), turn on
-  **Safari**, then run `safari-time restart`. If **bash** isn't in that list,
+  **Safari**; recording resumes by itself within a few seconds. If **bash** isn't in that list,
   macOS hasn't asked yet: run `safari-time restart` and open a page in
   Safari. If you once clicked *Don't Allow* and it never asks again, run
   `tccutil reset AppleEvents` (this makes macOS ask again for **every** app's

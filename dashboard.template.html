@@ -486,7 +486,10 @@ __REPORT_JSON__
   }
   // Drilling into a day replaces what was focused; keep keyboard users in place
   // by moving focus to the heading that now names the day.
-  function openDay(iso) { state.day = iso; state.limit = 50; render(); $("sub").focus({ preventScroll: true }); }
+  function openDay(iso) {
+    history.pushState(null, "", location.hash);   // so the browser's Back button returns to the overview
+    state.day = iso; state.limit = 50; render(); $("sub").focus({ preventScroll: true });
+  }
   function setSite(d) { state.site = state.site === d ? null : d; state.limit = 50; render(); }
 
   // ---------- render ----------
@@ -589,8 +592,9 @@ __REPORT_JSON__
     const flat = rows.flat();
     if (!flat.length) return;
     flat.forEach(n => { n.tabIndex = -1; });
-    const first = startAtEnd ? rows[0][rows[0].length - 1] : rows[0][0];
-    if (first) first.tabIndex = 0;
+    const r0 = rows.find(r => r.length);   // the first row with marks (a day can be empty)
+    const first = startAtEnd ? r0[r0.length - 1] : r0[0];
+    first.tabIndex = 0;
     const where = new Map();
     rows.forEach((r, i) => r.forEach((n, j) => where.set(n, [i, j])));
     const go = (from, to) => { if (!to) return; from.tabIndex = -1; to.tabIndex = 0; to.focus(); };
@@ -868,7 +872,7 @@ __REPORT_JSON__
       if (dt.getMonth() !== lastMonth && (dt.getDate() <= 7 || lastMonth === -1)) {
         lastMonth = dt.getMonth();
         const left = new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate() - dt.getDate();
-        if (dt.getDate() <= 7 || left >= 20)   // a short first month has no room for its label
+        if (dt.getDate() <= 7 || left >= 27)   // a short first month has no room for its label
         place(el("div", "m", dt.toLocaleDateString([], dt.getMonth() === 0 || !labeled ? { month: "short", year: "numeric" } : { month: "short" })), week + 2, 1, 4), labeled = true;
       }
       const t = tot.get(d) || 0, iso = isoDay(d);

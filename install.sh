@@ -232,7 +232,7 @@ if [ "$PREV_ACCESS" = "ok" ]; then
       exit 0 ;;
     denied)
       echo "${RED}✗${R} Updated, but macOS now blocks access to Safari."
-      echo "  Open System Settings > Privacy & Security > Automation, find \"bash\" (or \"osascript\"), turn on \"Safari\","
+      echo "  Open System Settings > Privacy & Security > Automation, find \"bash\" (or \"osascript\") and turn on \"Safari\"."
       echo "  Recording then resumes by itself within a few seconds."
       exit 0 ;;
     *)
@@ -270,7 +270,7 @@ case "$result" in
     echo "    ${B}$CMD report${R}   the dashboard (timeline, sites, every visit)" ;;
   denied)
     echo "${RED}✗${R} macOS blocked access to Safari."
-    echo "  Open System Settings > Privacy & Security > Automation, find \"bash\" (or \"osascript\"), turn on \"Safari\","
+    echo "  Open System Settings > Privacy & Security > Automation, find \"bash\" (or \"osascript\") and turn on \"Safari\"."
     echo "  Recording then resumes by itself within a few seconds."
     echo "  ${DIM}If \"bash\" isn't in that list, see Troubleshooting in the README.${R}" ;;
   timeout)
