@@ -29,6 +29,7 @@ for rc in "$HOME/.zshrc" "$HOME/.bash_profile" "$HOME/.config/fish/config.fish";
             { if (held) print prev; prev = $0; held = 1 }
     END     { if (held) print prev }' "$rc" > "$tmp" &&
     cat "$tmp" > "$rc" && rm -f "$tmp" && echo "Removed the PATH line it added to ${rc/#$HOME/\~}."
+  [ -s "$rc" ] || rm -f "$rc"   # it held nothing but that line (the installer created it)
 done
 
 PURGE=0

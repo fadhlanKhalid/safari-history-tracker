@@ -25,7 +25,7 @@ log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*"; }
 # The config is parsed, never run as code: a hand-edited line such as
 # "INTERVAL = 10" or a typo must neither kill nor silently confuse the tracker.
 read_config() {  # file
-  local raw line val key n=0
+  local raw line val key n=0 seen=""
   [ -f "$1" ] || return 0
   while IFS= read -r raw || [ -n "$raw" ]; do
     n=$((n + 1))
@@ -37,9 +37,10 @@ read_config() {  # file
     key=$(printf '%s' "${line%%=*}" | tr '[:lower:]' '[:upper:]')   # "interval=5" works too
     case "$line" in *=*) ;; *) key="" ;; esac
     case "$key" in
-      INTERVAL)    INTERVAL=$val ;;
-      IDLE_LIMIT)  IDLE_LIMIT=$val ;;
-      COUNT_VIDEO) COUNT_VIDEO=$val ;;
+      INTERVAL|IDLE_LIMIT|COUNT_VIDEO)
+        case " $seen " in *" $key "*) CONFIG_DUP="$CONFIG_DUP${CONFIG_DUP:+, }$key (line $n wins)" ;; esac
+        seen="$seen $key"
+        eval "$key=\$val" ;;
       *) CONFIG_BAD="$CONFIG_BAD${CONFIG_BAD:+; }line $n: $raw" ;;
     esac
   done < "$1"
@@ -50,6 +51,7 @@ INTERVAL=5        # seconds between samples
 IDLE_LIMIT=120    # stop counting after this many seconds without input
 COUNT_VIDEO=1     # 1 = keep counting while a video plays in Safari
 CONFIG_BAD=""   # config lines that could not be understood
+CONFIG_DUP=""   # settings given more than once
 read_config "$CONFIG"
 INTERVAL="${SAFARI_TIME_INTERVAL:-$INTERVAL}"
 IDLE_LIMIT="${SAFARI_TIME_IDLE_LIMIT:-$IDLE_LIMIT}"
@@ -74,6 +76,7 @@ whole() {  # value min max
   echo "$n"
 }
 [ -n "$CONFIG_BAD" ] && config_problem "not NAME=number, ignored: $CONFIG_BAD"
+[ -n "$CONFIG_DUP" ] && config_problem "set more than once: $CONFIG_DUP"
 if v=$(whole "$INTERVAL" 1 3600); then INTERVAL=$v
 else config_problem "INTERVAL='$INTERVAL' must be 1-3600 seconds; using 5"; INTERVAL=5; fi
 if v=$(whole "$IDLE_LIMIT" 10 86400); then IDLE_LIMIT=$v
@@ -191,7 +194,8 @@ domain_of() {
     *) h="${h%%:*}" ;;
   esac
   h=$(printf '%s' "$h" | tr 'A-Z' 'a-z')
-  printf '%s' "${h#www.}"
+  h="${h#www.}"
+  printf '%s' "${h:-(unknown)}"   # e.g. "http:///x": never store an empty site
 }
 
 # The state file feeds `safari-time status`. Written when something changes and

@@ -106,8 +106,8 @@ per_site() {  # since until label   (time per site in [since, until))
   echo
   local shown=15
   db -separator $'\t' "
-    SELECT domain, SUM($clip) AS t, COUNT(*)
-    FROM $V WHERE end_ts > $since AND start_ts < $until GROUP BY domain HAVING t > 0 ORDER BY t DESC;" |
+    SELECT COALESCE(NULLIF(domain, ''), '(unknown)') AS site, SUM($clip) AS t, COUNT(*)
+    FROM $V WHERE end_ts > $since AND start_ts < $until GROUP BY site HAVING t > 0 ORDER BY t DESC;" |
   {
     i=0; rest_n=0; rest_t=0
     while IFS=$'\t' read -r site t n; do
@@ -199,6 +199,9 @@ case "$cmd" in
       since=$(days_ago_midnight $((days - 1))); what="last $days day$([ "$days" = 1 ] || echo s)"
     fi
     sd=$(printf '%s' "$dom" | sed "s/'/''/g")
+    # Use the name as stored (any letter case: "local files" finds "Local files").
+    stored=$(db "SELECT domain FROM visits WHERE lower(domain) = lower('$sd') LIMIT 1;")
+    if [ -n "$stored" ]; then dom=$stored; sd=$(printf '%s' "$dom" | sed "s/'/''/g"); fi
     if [ "$(db "SELECT COUNT(*) FROM $V WHERE domain = '$sd';")" = "0" ]; then
       like=$(db "SELECT DISTINCT domain FROM $V WHERE domain LIKE '%' || '$sd' || '%' ORDER BY domain LIMIT 5;" | tr '\n' ' ')
       die "no visits to '$dom' recorded.${like:+ Did you mean: $like}"
@@ -369,7 +372,9 @@ case "$cmd" in
     CONF="$DATA_DIR/config"
     if [ "${1:-}" = "--edit" ]; then
       [ -f "$CONF" ] || die "no config yet. Run ./install.sh first."
+      before=$(cksum < "$CONF")
       ${EDITOR:-nano} "$CONF" || die "editor exited with an error; nothing restarted"
+      if [ "$(cksum < "$CONF")" = "$before" ]; then echo "No changes; the tracker keeps running as it was."; exit 0; fi
       [ -n "$(tracker_pid)" ] || die "saved, but the tracker isn't running. Run ./install.sh from the project folder."
       rm -f "$STATE"
       launchctl kickstart -k "gui/$(id -u)/$LABEL" 2>/dev/null || die "saved, but the tracker couldn't be restarted. Try: safari-time restart"

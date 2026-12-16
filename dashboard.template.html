@@ -182,6 +182,8 @@
   .vitem .l2 { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 12.5px; color: var(--text-2); margin-top: 2px; }
   .vitem .l2 .vsite { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .vitem .l2 .when { white-space: nowrap; font-variant-numeric: tabular-nums; flex: none; }
+  .skip { position: absolute; left: -9999px; }
+  .skip:focus { position: static; display: inline-block; margin-bottom: 8px; color: var(--text); }
   .empty { text-align: center; padding: 56px 20px; }
   .empty h2 { font-size: 18px; margin-bottom: 8px; }
   .empty p { color: var(--text-2); margin: 6px auto; max-width: 520px; }
@@ -296,7 +298,9 @@
 
     <div class="card">
       <div class="card-h"><h2>Every visit, from when to when</h2><span class="hint" id="tableHint"></span></div>
+      <a class="skip" href="#tableEnd">Skip past the list of visits</a>
       <div id="table"></div>
+      <span id="tableEnd" tabindex="-1"></span>
     </div>
   </div>
   <div class="card" id="rangeEmpty" hidden></div>
@@ -402,7 +406,7 @@ __REPORT_JSON__
       case "yesterday": return [addDays(TODAY, -1), TODAY];
       case "7": return [addDays(TODAY, -6), addDays(TODAY, 1)];
       case "30": return [addDays(TODAY, -29), addDays(TODAY, 1)];
-      default: return [ALL.length ? Math.min(FIRST_DAY, addDays(TODAY, -29)) : TODAY, addDays(TODAY, 1)];   // never shorter than "30 days"
+      default: return [ALL.length ? FIRST_DAY : TODAY, addDays(TODAY, 1)];   // from the first recorded day
     }
   }
   const dayCount = (a, b) => Math.round((b - a) / 86400);
@@ -555,8 +559,11 @@ __REPORT_JSON__
 
   function renderRangeEmpty(a, b) {
     const box = $("rangeEmpty"); const wrap = el("div", "empty");
-    const what = state.q ? `nothing matches “${state.q}”` : (state.site ? `no time on ${state.site}` : "no browsing recorded");
-    wrap.append(el("h2", null, `In this period, ${what}.`));
+    const when = state.day ? (state.day === isoDay(TODAY) ? "today" : `on ${fmtDayLong(fromIso(state.day))}`)
+      : ({ today: "today", yesterday: "yesterday", "7": "in the last 7 days", "30": "in the last 30 days" })[state.range] || "in this period";
+    const msg = state.q ? `Nothing ${when} matches “${state.q}”.` : state.site ? `No time on ${state.site} ${when}.`
+      : when === "today" ? "Nothing recorded today yet." : `Nothing recorded ${when}.`;
+    wrap.append(el("h2", null, msg));
     const latest = ALL.length ? ALL[ALL.length - 1] : null;
     if (state.q && (state.day || state.range !== "all")) {
       const all = el("button", null, "Search all dates");
@@ -646,8 +653,12 @@ __REPORT_JSON__
     const per = new Map();
     for (const v of vs) {
       for (let t = v.s; t < v.e;) {
-        const h = new Date(t * 1000); h.setMinutes(0, 0, 0);
-        const hs = h.getTime() / 1000, he = hs + 3600, e = Math.min(v.e, he);
+        // The local hour's start, counted back from t itself: on the night the
+        // clocks go back, setMinutes(0) could land on the earlier 1 AM and stall.
+        const d = new Date(t * 1000);
+        const hs = t - d.getMinutes() * 60 - d.getSeconds() - d.getMilliseconds() / 1000;
+        const e = Math.min(v.e, hs + 3600);
+        if (e <= t) break;   // never loop without progress
         per.set(hs, (per.get(hs) || 0) + e - t); t = e;
       }
     }
@@ -819,7 +830,8 @@ __REPORT_JSON__
     const lb = items.filter(n => n.tagName === "BUTTON");
     roving([lb], false);   // one tab stop; Left/Right move between sites
     const on = lb.find(n => n.getAttribute("aria-pressed") === "true");
-    if (on) { lb.forEach(n => { n.tabIndex = -1; }); on.tabIndex = 0; }
+    if (on) { lb.forEach(n => { n.tabIndex = -1; }); on.tabIndex = 0;
+      const leg = $("legend"); if (leg.scrollWidth > leg.clientWidth) leg.scrollLeft = on.offsetLeft - leg.offsetLeft - 24; }   // keep it in the scrolling row's view (row only, not the page)
     $("legend").classList.toggle("focused", !!state.site);
   }
 
@@ -832,7 +844,7 @@ __REPORT_JSON__
     const tot = new Map();
     for (const v of vs) {
       let s = v.s;
-      while (s < v.e) { const ds = startOfDay(s), e = Math.min(v.e, addDays(ds, 1)); tot.set(ds, (tot.get(ds) || 0) + e - s); s = e; }
+      while (s < v.e) { const ds = startOfDay(s), e = Math.min(v.e, addDays(ds, 1)); if (e <= s) break; tot.set(ds, (tot.get(ds) || 0) + e - s); s = e; }
     }
     const vals = [...tot.values()].sort((x, y) => x - y);
     const q = p => vals[Math.min(vals.length - 1, Math.floor(p * vals.length))];
@@ -894,6 +906,7 @@ __REPORT_JSON__
       let s = v.s;
       while (s < v.e) {   // split visits that cross midnight
         const ds = startOfDay(s), e = Math.min(v.e, addDays(ds, 1));
+        if (e <= s) break;   // never loop without progress
         const list = byDay.get(ds);
         if (list) list.push(s === v.s && e === v.e ? v : { ...v, s, e });
         s = e;
@@ -1081,7 +1094,8 @@ __REPORT_JSON__
   }));
   $("day").addEventListener("change", e => {
     let v = e.target.value || null;
-    if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return;   // still typing
+    // Still typing: Chromium reports "0002-12-05" after the first digit of the year.
+    if (v && (!/^\d{4}-\d{2}-\d{2}$/.test(v) || v < "1970")) return;
     if (v && v < e.target.min) { clampNote = `Nothing was recorded before ${fmtDayLong(fromIso(e.target.min))}, so that day is shown.`; v = e.target.min; }
     if (v && v > e.target.max) { clampNote = "That date is in the future, so today is shown."; v = e.target.max; }
     state.day = v; state.limit = 50; render();

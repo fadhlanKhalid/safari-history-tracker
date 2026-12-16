@@ -28,9 +28,9 @@ die() { echo "${RED}Error:${R} $*" >&2; exit 1; }
 INTERVAL=5; IDLE_LIMIT=120; COUNT_VIDEO=1
 # The config is parsed, never run as code (same rules as tracker.sh), so a
 # hand-edited "INTERVAL = 10" or a typo can't break the installer.
-CONFIG_BAD=""
+CONFIG_BAD=""; CONFIG_DUP=""
 read_config() {  # file
-  local raw line val key n=0
+  local raw line val key n=0 seen=""
   [ -f "$1" ] || return 0
   while IFS= read -r raw || [ -n "$raw" ]; do
     n=$((n + 1))
@@ -42,9 +42,10 @@ read_config() {  # file
     key=$(printf '%s' "${line%%=*}" | tr '[:lower:]' '[:upper:]')   # "interval=5" works too
     case "$line" in *=*) ;; *) key="" ;; esac
     case "$key" in
-      INTERVAL)    INTERVAL=$val ;;
-      IDLE_LIMIT)  IDLE_LIMIT=$val ;;
-      COUNT_VIDEO) COUNT_VIDEO=$val ;;
+      INTERVAL|IDLE_LIMIT|COUNT_VIDEO)
+        case " $seen " in *" $key "*) CONFIG_DUP="$CONFIG_DUP    $key is set more than once; keeping line $n's value"$'\n' ;; esac
+        seen="$seen $key"
+        eval "$key=\$val" ;;
       *) CONFIG_BAD="$CONFIG_BAD    line $n: $raw"$'\n' ;;
     esac
   done < "$1"
@@ -73,6 +74,7 @@ if v=$(whole "$IDLE_LIMIT" 10 86400); then IDLE_LIMIT=$v
 elif [ $FLAG_IDLE -eq 1 ]; then die "--idle-limit must be a whole number of seconds from 10 to 86400"
 else echo "Note: IDLE_LIMIT='$IDLE_LIMIT' in $CONFIG was invalid; resetting it to 120."; IDLE_LIMIT=120; fi
 case "$COUNT_VIDEO" in 0|1) ;; *) echo "Note: COUNT_VIDEO='$COUNT_VIDEO' in $CONFIG was invalid; resetting it to 1."; COUNT_VIDEO=1 ;; esac
+if [ -n "$CONFIG_DUP" ]; then echo "Note: in $CONFIG:"; printf '%s' "$CONFIG_DUP"; fi
 if [ -n "$CONFIG_BAD" ]; then
   echo "Note: these lines in $CONFIG weren't NAME=number, so they were dropped:"
   printf '%s' "$CONFIG_BAD"
@@ -231,7 +233,7 @@ if [ "$PREV_ACCESS" = "ok" ]; then
     denied)
       echo "${RED}✗${R} Updated, but macOS now blocks access to Safari."
       echo "  Open System Settings > Privacy & Security > Automation, find \"bash\" (or \"osascript\"), turn on \"Safari\","
-      echo "  then run: $CMD restart"
+      echo "  Recording then resumes by itself within a few seconds."
       exit 0 ;;
     *)
       echo "${GRN}✓${R} Updated. Safari access was allowed before; it's checked again the next time Safari is in front."
@@ -269,7 +271,7 @@ case "$result" in
   denied)
     echo "${RED}✗${R} macOS blocked access to Safari."
     echo "  Open System Settings > Privacy & Security > Automation, find \"bash\" (or \"osascript\"), turn on \"Safari\","
-    echo "  then run: $CMD restart"
+    echo "  Recording then resumes by itself within a few seconds."
     echo "  ${DIM}If \"bash\" isn't in that list, see Troubleshooting in the README.${R}" ;;
   timeout)
     echo "Didn't see Safari in time; that's fine. The next time you open a page in Safari, macOS will ask for the permission;"
