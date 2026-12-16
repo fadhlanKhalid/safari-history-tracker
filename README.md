@@ -53,7 +53,7 @@ The tracker starts by itself at every login.
 |---|---|
 | `safari-time` | Today's time per site, in the terminal |
 | `safari-time report` | Opens the dashboard for the last 90 days. `report 7` or `report all` change the period; `--no-open` only writes the file. |
-| `safari-time today` | Time per site today, in the terminal |
+| `safari-time today` / `yesterday` | Time per site today or yesterday, in the terminal |
 | `safari-time week` | Time per site over the last 7 days |
 | `safari-time log 50` | The last 50 visits, with start, end and duration |
 | `safari-time export visits.csv` | Everything as CSV (opens in Numbers or Excel) |
@@ -110,7 +110,7 @@ Run `safari-time status`. It tells you:
 - Only the tab in front counts. Local files (`file://`) are listed as "Local
   files"; the dashboard itself is never counted.
 - Times are accurate to a few seconds. While you stay on one page, its time is
-  saved every 30 seconds, so the newest half-minute may not show yet.
+  saved every 15 seconds, so the newest few seconds may not show yet.
 - The dashboard is a file in `~/.safari-time/dashboard.html`. If you reopen it
   on a later day, it tells you it's a snapshot.
 

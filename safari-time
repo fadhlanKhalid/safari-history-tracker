@@ -4,7 +4,7 @@
 # Usage:
 #   safari-time                    today's summary
 #   safari-time report [DAYS|all]  open the dashboard (default: last 90 days; --no-open to just write it)
-#   safari-time today | week       time per site today / over the last 7 days
+#   safari-time today | yesterday | week   time per site (week = last 7 days)
 #   safari-time log [N]            the last N visits with start and end times (default 30)
 #   safari-time export [FILE]      all visits as CSV (default: print to the terminal)
 #   safari-time status             is it running and recording?
@@ -61,27 +61,38 @@ fmt_dur() {  # seconds -> "1h 05m" / "4m 10s" / "35s"
   else printf '%ds' "$s"; fi
 }
 
-per_site() {  # since label
-  local since="$1" label="$2" total
-  total=$(db "SELECT COALESCE(SUM(MAX(0, end_ts - MAX(start_ts, $since))), 0) FROM visits WHERE end_ts > $since;")
+per_site() {  # since until label   (time per site in [since, until))
+  local since="$1" until="$2" label="$3" total clip
+  clip="MIN(end_ts, $until) - MAX(start_ts, $since)"
+  total=$(db "SELECT COALESCE(SUM(MAX(0, $clip)), 0) FROM visits WHERE end_ts > $since AND start_ts < $until;")
   echo "${B}$label${R}  ${DIM}$(fmt_dur "$total") in Safari${R}"
   if [ "$total" -eq 0 ]; then
     local last
     last=$(db "SELECT datetime(end_ts,'unixepoch','localtime') || ' on ' || domain FROM visits ORDER BY end_ts DESC LIMIT 1;")
-    if [ "$(db "SELECT COUNT(*) FROM visits WHERE end_ts >= $since;")" != "0" ]; then
-      echo "Recording has started; the first times show up within 30 seconds."
+    if [ "$(db "SELECT COUNT(*) FROM visits WHERE end_ts >= $since AND start_ts < $until;")" != "0" ]; then
+      echo "Recording has started; the first times show up within 15 seconds."
     elif [ -n "$last" ]; then echo "Nothing in this period. Last visit: $last"
     else echo "Nothing recorded yet. Run 'safari-time status' if you expected something."; fi
     return
   fi
   echo
+  local shown=15
   db -separator $'\t' "
-    SELECT domain, SUM(end_ts - MAX(start_ts, $since)) AS t, COUNT(*)
-    FROM visits WHERE end_ts > $since GROUP BY domain HAVING t > 0 ORDER BY t DESC LIMIT 20;" |
-  while IFS=$'\t' read -r site t n; do
-    pct=$((t * 100 / total)); bar=$((t * 24 / total)); [ $bar -lt 1 ] && bar=1
-    printf '  %-28.28s %9s  %3d%%  %s%s%s\n' "$site" "$(fmt_dur "$t")" "$pct" "$DIM" "$(printf '%*s' "$bar" '' | tr ' ' '#')" "$R"
-  done
+    SELECT domain, SUM($clip) AS t, COUNT(*)
+    FROM visits WHERE end_ts > $since AND start_ts < $until GROUP BY domain HAVING t > 0 ORDER BY t DESC;" |
+  {
+    i=0; rest_n=0; rest_t=0
+    while IFS=$'\t' read -r site t n; do
+      i=$((i + 1))
+      if [ $i -gt $shown ]; then rest_n=$((rest_n + 1)); rest_t=$((rest_t + t)); continue; fi
+      if [ $((t * 100)) -lt "$total" ]; then pct="<1%"; else pct="$((t * 100 / total))%"; fi
+      bar=$((t * 24 / total)); [ $bar -lt 1 ] && bar=1
+      printf '  %-28.28s %9s  %4s  %s%s%s\n' "$site" "$(fmt_dur "$t")" "$pct" "$DIM" "$(printf '%*s' "$bar" '' | tr ' ' '#')" "$R"
+    done
+    if [ $rest_n -gt 0 ]; then
+      printf '  %s+ %d more site%s · %s%s\n' "$DIM" "$rest_n" "$([ $rest_n -eq 1 ] || echo s)" "$(fmt_dur "$rest_t")" "$R"
+    fi
+  }
 }
 
 tracker_pid() {  # pid if the LaunchAgent is actually running
@@ -94,7 +105,7 @@ cmd="${1:-}"
 [ $# -gt 0 ] && shift
 if [ -z "$cmd" ]; then
   need_db
-  per_site "$(days_ago_midnight 0)" "Today"
+  per_site "$(days_ago_midnight 0)" "$(date +%s)" "Today"
   echo
   echo "${DIM}More: safari-time report (dashboard) · safari-time help${R}"
   exit 0
@@ -103,12 +114,17 @@ fi
 case "$cmd" in
   today)
     need_db
-    per_site "$(days_ago_midnight 0)" "Today"
+    per_site "$(days_ago_midnight 0)" "$(date +%s)" "Today"
+    ;;
+
+  yesterday)
+    need_db
+    per_site "$(days_ago_midnight 1)" "$(days_ago_midnight 0)" "Yesterday"
     ;;
 
   week)
     need_db
-    per_site "$(days_ago_midnight 6)" "Last 7 days"
+    per_site "$(days_ago_midnight 6)" "$(date +%s)" "Last 7 days"
     ;;
 
   log)
@@ -123,7 +139,7 @@ case "$cmd" in
              CASE WHEN end_ts-start_ts >= 3600 THEN printf('%dh %02dm', (end_ts-start_ts)/3600, (end_ts-start_ts)%3600/60)
                   WHEN end_ts-start_ts >= 60 THEN printf('%dm %02ds', (end_ts-start_ts)/60, (end_ts-start_ts)%60)
                   ELSE printf('%ds', end_ts-start_ts) END AS duration,
-             domain AS site, substr(title, 1, $tw) AS page
+             domain AS site, substr(replace(replace(title, char(10), ' '), char(13), ' '), 1, $tw) AS page
       FROM visits ORDER BY start_ts DESC LIMIT $n;"
     ;;
 
@@ -150,7 +166,12 @@ case "$cmd" in
       case "$a" in --no-open|--print) open_it=0 ;; *) arg="$a" ;; esac
     done
     if [ "$arg" = "all" ]; then since=0
-    else days=$(number_arg "$arg" 90 "DAYS") || exit 1; since=$(days_ago_midnight $((days - 1))); fi
+    else
+      days=$(number_arg "$arg" 90 "DAYS") || exit 1
+      [ "$days" -le 3650 ] || die "DAYS can be at most 3650; for everything use: safari-time report all"
+      since=$(days_ago_midnight $((days - 1)))
+    fi
+    case "$since" in ''|*[!0-9]*) die "couldn't work out the start date for $arg days" ;; esac
     [ -s "$TEMPLATE" ] && [ -r "$TEMPLATE" ] || die "dashboard template missing or empty ($TEMPLATE). Re-run ./install.sh"
     grep -q '^__REPORT_JSON__$' "$TEMPLATE" || die "dashboard template is damaged ($TEMPLATE). Re-run ./install.sh"
     out="$DATA_DIR/dashboard.html"
@@ -223,9 +244,13 @@ case "$cmd" in
     if [ "${1:-}" = "--edit" ]; then
       [ -f "$CONF" ] || die "no config yet. Run ./install.sh first."
       ${EDITOR:-nano} "$CONF" || die "editor exited with an error; nothing restarted"
-      launchctl kickstart -k "gui/$(id -u)/$LABEL" 2>/dev/null && echo "Saved. Tracker restarted with the new settings."
-      sleep 1
-      [ "$(state_get config_ok)" = "0" ] && echo "${YEL}Some values are invalid; defaults are used for those. See: safari-time status${R}"
+      [ -n "$(tracker_pid)" ] || die "saved, but the tracker isn't running. Run ./install.sh from the project folder."
+      rm -f "$STATE"
+      launchctl kickstart -k "gui/$(id -u)/$LABEL" 2>/dev/null || die "saved, but the tracker couldn't be restarted. Try: safari-time restart"
+      for _ in 1 2 3 4 5 6 7 8 9 10; do [ -f "$STATE" ] && break; sleep 0.5; done
+      if [ ! -f "$STATE" ]; then echo "${YEL}Saved and restarted, but the tracker hasn't reported back yet. Check with: safari-time status${R}"
+      elif [ "$(state_get config_ok)" = "0" ]; then echo "${YEL}Saved. Some values are invalid, so defaults are used for those:${R}"; grep WARNING "$LOGFILE" | tail -n 3 | sed 's/^.*WARNING: /  /'
+      else echo "${GRN}✓${R} Saved. The tracker is running with the new settings."; fi
       exit 0
     fi
     if [ -f "$CONF" ]; then

@@ -51,7 +51,7 @@ if v=$(whole "$IDLE_LIMIT" 10 86400); then IDLE_LIMIT=$v
 else log "WARNING: IDLE_LIMIT='$IDLE_LIMIT' in $CONFIG must be 10-86400 seconds; using 120"; IDLE_LIMIT=120; CONFIG_OK=0; fi
 case "$COUNT_VIDEO" in 0|1) ;; *) log "WARNING: COUNT_VIDEO='$COUNT_VIDEO' in $CONFIG must be 0 or 1; using 1"; COUNT_VIDEO=1; CONFIG_OK=0 ;; esac
 GAP=$((INTERVAL * 3))   # a longer silence (sleep, lock) ends a visit
-FLUSH_EVERY=30          # seconds between database writes while on one page
+FLUSH_EVERY=15          # seconds between database writes while on one page
 
 db() { sqlite3 -cmd ".timeout 3000" "$DB" "$@"; }
 
@@ -206,7 +206,7 @@ while true; do
       present=1
       safari_tab
       url="${TAB%%	*}"
-      if [ "$url" != "$TAB" ]; then title="${TAB#*	}"; fi
+      if [ "$url" != "$TAB" ]; then title=$(printf '%s' "${TAB#*	}" | tr '\r\n\t' '   '); fi
       case "$url" in
         http://*|https://*) ;;
         file://*)

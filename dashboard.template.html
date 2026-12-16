@@ -18,7 +18,7 @@
     --bar: #257de0;
     --now: #ec4647;
     --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
-    --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --other: #b3b3b3;
+    --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647; --other: #b3b3b3;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -34,7 +34,7 @@
       --bar: #338ced;
       --now: #eb6263;
       --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
-      --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --other: #5c5c5c;
+      --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263; --other: #5c5c5c;
     }
   }
   * { box-sizing: border-box; }
@@ -79,8 +79,8 @@
   .tile .n { color: var(--text-2); font-size: 12.5px; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tile.has-spark { display: grid; grid-template-columns: minmax(0, 1fr) minmax(48px, 30%); gap: 10px; align-items: end; }
   .tile .txt { min-width: 0; }
-  .spark { display: flex; align-items: flex-end; justify-content: flex-end; gap: 2px; height: 44px; padding-bottom: 2px; }
-  .spark span { flex: 1; background: var(--bar); border-radius: 2px 2px 0 0; min-height: 2px; max-width: 10px; cursor: pointer; }
+  .spark { display: flex; align-items: flex-end; justify-content: flex-end; gap: 1px; height: 44px; padding-bottom: 2px; }
+  .spark span { flex: 1 1 0; background: var(--bar); border-radius: 2px 2px 0 0; min-height: 2px; min-width: 2px; max-width: 12px; cursor: pointer; }
   .spark span.zero { background: var(--grid); }
   .spark span:hover, .spark span:focus-visible { filter: brightness(1.15); outline: 2px solid var(--text); outline-offset: 1px; }
   .datewrap { position: relative; display: inline-flex; }
@@ -203,6 +203,21 @@
     .site .p { display: none; }
     input[type=search] { max-width: none; }
   }
+  @media (pointer: coarse) {
+    .daynav button { width: 44px; height: 44px; }
+    .datewrap input, input[type=search] { height: 44px; }
+    .seg button { padding: 10px 12px; }
+    .chip { height: 44px; }
+    .chip button { width: 34px; height: 34px; }
+    .legend button { padding: 8px 8px; }
+    .blk::before { content: none; }   /* taps snap to the nearest visit instead */
+  }
+  @media (max-width: 560px) {
+    .legend { flex-wrap: nowrap; overflow-x: auto; margin-left: -6px; margin-right: -6px; scrollbar-width: none; }
+    .legend::-webkit-scrollbar { display: none; }
+    .legend button, .legend .other { flex: none; }
+    .card-h { flex-wrap: wrap; }
+  }
   @media (max-width: 420px) {
     .tile.has-spark { grid-template-columns: minmax(0, 1fr); }
     .spark { justify-content: flex-start; height: 32px; }
@@ -286,20 +301,20 @@ __REPORT_JSON__
   const LOADED_FROM = R.since || (ALL.length ? ALL[0].s : NOW);
   const OLDER_DATA = R.first && R.first < LOADED_FROM;
 
-  // The 7 sites with the most time in the chosen dates get a color, in rank
-  // order. Focusing a site or searching never repaints anything; only changing
-  // the dates does, so the top sites in view always have their own color.
-  let ranked = [], COLOR = new Map();
-  function assignColors(a, b) {
+  // Colors follow the site and never change while you look around: the 7 sites
+  // with the most time in the whole report get one each. A focused site
+  // outside those 7 borrows the 8th color so it never turns grey.
+  function rankSites(a, b) {
     const totals = new Map();
     for (const v of ALL) {
       if (v.e <= a || v.s >= b) continue;
       totals.set(v.d, (totals.get(v.d) || 0) + Math.min(v.e, b) - Math.max(v.s, a));
     }
-    ranked = [...totals.entries()].sort((x, y) => y[1] - x[1]).map(x => x[0]);
-    COLOR = new Map(ranked.slice(0, 7).map((d, i) => [d, `var(--s${i + 1})`]));
+    return [...totals.entries()].sort((x, y) => y[1] - x[1]).map(x => x[0]);
   }
-  const colorOf = d => COLOR.get(d) || "var(--other)";
+  const COLOR = new Map(rankSites(-Infinity, Infinity).slice(0, 7).map((d, i) => [d, `var(--s${i + 1})`]));
+  let rangeRanked = [];   // sites in the chosen dates, most time first
+  const colorOf = d => COLOR.get(d) || (d === state.site ? "var(--s8)" : "var(--other)");
   const minOf = (vs, f) => { let m = Infinity; for (const v of vs) { const x = f(v); if (x < m) m = x; } return m; };
   const maxOf = (vs, f) => { let m = -Infinity; for (const v of vs) { const x = f(v); if (x > m) m = x; } return m; };
 
@@ -314,6 +329,7 @@ __REPORT_JSON__
   function dur(sec) {
     sec = Math.max(0, Math.round(sec));
     const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+    if (h >= 48) return `${Math.floor(h / 24)}d ${h % 24}h`;
     if (h) return `${h}h ${String(m).padStart(2, "0")}m`;
     if (m) return `${m}m ${String(s).padStart(2, "0")}s`;
     return `${s}s`;
@@ -371,7 +387,10 @@ __REPORT_JSON__
   }
   function loadHash() {
     const p = new URLSearchParams(location.hash.slice(1));
-    if (p.get("day") && /^\d{4}-\d{2}-\d{2}$/.test(p.get("day"))) state.day = p.get("day");
+    const day = p.get("day");
+    const validDay = day && /^\d{4}-\d{2}-\d{2}$/.test(day) && isoDay(fromIso(day)) === day
+      && fromIso(day) <= TODAY && (!ALL.length || fromIso(day) >= startOfDay(ALL[0].s));
+    if (validDay) state.day = day;
     else if (["today", "yesterday", "7", "30", "all"].includes(p.get("range"))) { state.range = p.get("range"); state.day = null; }
     else return false;
     state.site = p.get("site") || null;
@@ -395,7 +414,7 @@ __REPORT_JSON__
     if (!node.hasAttribute("tabindex")) node.tabIndex = 0;
     node.classList.add("hv");
     node.addEventListener("pointermove", e => { if (e.pointerType === "mouse") showTip(e, build); });
-    node.addEventListener("pointerdown", e => { if (e.pointerType !== "mouse") showTip(e, build); });   // tap to inspect
+    node.addEventListener("pointerdown", e => { if (e.pointerType !== "mouse" && !node.classList.contains("blk")) showTip(e, build); });   // tap to inspect
     node.addEventListener("focus", e => showTip(e, build));
     node.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") hideTip(); });
     node.addEventListener("blur", hideTip);
@@ -422,7 +441,7 @@ __REPORT_JSON__
     hideTip();
     saveHash();
     const [a, b] = bounds();
-    assignColors(a, b);
+    rangeRanked = rankSites(a, b);
     document.querySelectorAll("#ranges button").forEach(b => b.setAttribute("aria-pressed", String(!state.day && b.dataset.r === state.range)));
     $("day").value = state.day || "";
     $("day").parentNode.toggleAttribute("data-empty", !state.day);
@@ -435,7 +454,10 @@ __REPORT_JSON__
     $("chipDot").style.background = state.site ? colorOf(state.site) : "";
 
     const days = dayCount(a, b);
-    $("sub").textContent = days === 1 ? fmtDayLong(a) : `${fmtDay(a)} – ${fmtDay(addDays(b, -1))}`;
+    const ya = new Date(a * 1000).getFullYear(), yb = new Date((b - 1) * 1000).getFullYear();
+    const withYear = ya !== yb || yb !== new Date().getFullYear();
+    const fd = ts => withYear ? new Date(ts * 1000).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) : fmtDay(ts);
+    $("sub").textContent = days === 1 ? fmtDayLong(a) : `${fd(a)} – ${fd(addDays(b, -1))} · ${days} days`;
 
     const notice = $("notice"), notes = [];
     if (R.generated && startOfDay(R.generated) < TODAY) {
@@ -471,7 +493,7 @@ __REPORT_JSON__
     wrap.append(el("h2", null, `In this period, ${what}.`));
     const latest = ALL.length ? ALL[ALL.length - 1] : null;
     if (state.q || state.site) {
-      const btn = el("button", null, "Clear search and site filter");
+      const btn = el("button", null, state.q && state.site ? "Clear search and site" : state.q ? "Clear search" : "Show all sites");
       btn.addEventListener("click", () => { state.q = ""; state.site = null; render(); });
       wrap.append(btn);
     } else if (latest) {
@@ -526,15 +548,41 @@ __REPORT_JSON__
     } catch (e) { return u; }
   }
 
-  function dailyTotals(vs, a, b) {
-    const days = Math.min(dayCount(a, b), 60), out = [];
-    for (let i = days - 1; i >= 0; i--) {
-      const ds = addDays(addDays(b, -1), -i), de = addDays(ds, 1);
-      let t = 0;
-      vs.forEach(v => { if (v.s < de && v.e > ds) t += Math.min(v.e, de) - Math.max(v.s, ds); });
-      out.push([ds, t]);
+  // Bars for the trend chart: days up to 3 weeks, then weeks, then months,
+  // so there are never more than about 24 bars and each stays visible.
+  function trendBuckets(vs, a, b) {
+    const days = dayCount(a, b), out = [];
+    let kind = "day";
+    if (days > 21) kind = days <= 168 ? "week" : "month";
+    let edges = [];
+    if (kind === "day") for (let d = a; d < b; d = addDays(d, 1)) edges.push(d);
+    else if (kind === "week") { for (let d = addDays(b, -7); d > a - 7 * 86400; d = addDays(d, -7)) edges.unshift(Math.max(d, a)); }
+    else {
+      const d = new Date(a * 1000); d.setDate(1); d.setHours(0, 0, 0, 0);
+      for (; d.getTime() / 1000 < b; d.setMonth(d.getMonth() + 1)) edges.push(Math.max(d.getTime() / 1000, a));
+      edges = edges.slice(-24);
     }
-    return out;
+    edges.forEach((s0, i) => {
+      const e0 = i + 1 < edges.length ? edges[i + 1] : b;
+      let t = 0;
+      for (const v of vs) if (v.s < e0 && v.e > s0) t += Math.min(v.e, e0) - Math.max(v.s, s0);
+      out.push({ s: s0, e: e0, t });
+    });
+    return { kind, buckets: out };
+  }
+
+  function busiestHour(vs) {
+    const per = new Map();
+    for (const v of vs) {
+      for (let t = v.s; t < v.e;) {
+        const h = new Date(t * 1000); h.setMinutes(0, 0, 0);
+        const hs = h.getTime() / 1000, he = hs + 3600, e = Math.min(v.e, he);
+        per.set(hs, (per.get(hs) || 0) + e - t); t = e;
+      }
+    }
+    let best = null;
+    per.forEach((t, h) => { if (!best || t > best[1]) best = [h, t]; });
+    return best ? `Busiest hour: ${fmtHour(best[0])}–${fmtHour(best[0] + 3600)}` : "";
   }
 
   function renderTiles(vs, a, b, allVs) {
@@ -571,17 +619,26 @@ __REPORT_JSON__
     if (days > 1) {
       spark = el("div", "spark");
       spark.setAttribute("role", "group");
-      spark.setAttribute("aria-label", "Time per day. Use arrow keys; Enter opens a day.");
-      const per = dailyTotals(vs, a, b), max = Math.max(1, maxOf(per, x => x[1]));
+      const { kind, buckets } = trendBuckets(vs, a, b), max = Math.max(1, maxOf(buckets, x => x.t));
+      spark.setAttribute("aria-label", `Time per ${kind}. Use the arrow keys${kind === "day" ? "; Enter opens a day" : ""}.`);
       const color = state.site ? colorOf(state.site) : "var(--bar)";
-      const bars = per.map(([ds, t]) => {
-        const s = el("span", t ? "" : "zero");
-        s.style.height = Math.max(2, 40 * t / max) + "px";
-        if (t) s.style.background = color;
-        s.dataset.act = "1"; s.dataset.fk = "sp:" + ds;
-        s.setAttribute("aria-label", `${fmtDay(ds)}: ${dur(t)}`);
-        hover(s, tp => { tp.append(el("b", null, dur(t)), el("div", "muted", fmtDay(ds)), el("div", "muted", "Click to open this day")); });
-        s.addEventListener("click", () => { state.day = isoDay(ds); state.limit = 50; render(); });
+      const label = bk => kind === "day" ? fmtDay(bk.s)
+        : kind === "week" ? `${fmtDay(bk.s)} – ${fmtDay(Math.max(bk.s, bk.e - 1))}`
+        : new Date(bk.s * 1000).toLocaleDateString([], { month: "long", year: "numeric" });
+      const bars = buckets.map(bk => {
+        const s = el("span", bk.t ? "" : "zero");
+        s.style.height = Math.max(2, 40 * bk.t / max) + "px";
+        if (bk.t) s.style.background = color;
+        s.dataset.fk = "sp:" + bk.s;
+        s.setAttribute("aria-label", `${label(bk)}: ${dur(bk.t)}`);
+        hover(s, tp => {
+          tp.append(el("b", null, dur(bk.t)), el("div", "muted", label(bk)));
+          if (kind === "day") tp.append(el("div", "muted", "Click to open this day"));
+        });
+        if (kind === "day") {
+          s.dataset.act = "1";
+          s.addEventListener("click", () => { state.day = isoDay(bk.s); state.limit = 50; render(); });
+        } else s.style.cursor = "default";
         spark.append(s);
         return s;
       });
@@ -606,8 +663,8 @@ __REPORT_JSON__
     tile("Time in Safari", dur(total), delta || (days === 1 ? plural(vs.length, "page visit") : ""),
          days > 1 ? `${dur(total / Math.max(1, active))} per active day` : span, spark);
     tile("Sites", String(sites.length), plural(vs.length, "page visit"),
-         days > 1 ? `${Math.round(vs.length / Math.max(1, active))} visits per active day` : (top ? `Most visited: ${sites.slice().sort((x, y) => y[1].n - x[1].n)[0][0]}` : ""));
-    tile("Most time on", top ? top[0] : "—", top ? `${dur(top[1].t)} · ${pct(top[1].t, total)} of your time` : "", top ? plural(top[1].n, "visit") : "");
+         days > 1 ? `${Math.round(vs.length / Math.max(1, active))} visits per active day` : busiestHour(vs));
+    tile("Most time on", top ? top[0] : "—", top ? `${dur(top[1].t)} · ${pct(top[1].t, total)} of total` : "", top ? plural(top[1].n, "visit") : "");
     tile("Longest single visit", longest ? dur(longest.e - longest.s) : "—", longest ? (longest.t || longest.d) : "",
          longest ? `${days > 1 ? fmtDay(longest.s) + ", " : ""}${fmtTime(longest.s)} · ${longest.d}` : "");
   }
@@ -661,8 +718,8 @@ __REPORT_JSON__
   function renderLegend(a, b) {
     const present = new Set(select(a, b, false).map(v => v.d));
     const leg = [];
-    ranked.slice(0, 7).forEach(d => { if (present.has(d)) leg.push([d, colorOf(d)]); });
-    const hasOther = [...present].some(d => !COLOR.has(d));
+    rangeRanked.forEach(d => { if (present.has(d) && (COLOR.has(d) || d === state.site)) leg.push([d, colorOf(d)]); });
+    const hasOther = [...present].some(d => !COLOR.has(d) && d !== state.site);
     const items = [];
     if (leg.length + (hasOther ? 1 : 0) > 1) {
       leg.forEach(([d, c]) => {
@@ -698,7 +755,8 @@ __REPORT_JSON__
       }
     });
     // Long ranges: only days with activity, newest first.
-    let rows = dayStarts.length <= 7 ? dayStarts : dayStarts.filter(d => byDay.get(d).length);
+    let rows = dayStarts.length <= 7 ? dayStarts.filter(d => byDay.get(d).length || d !== TODAY || dayStarts.length === 1)
+                                     : dayStarts.filter(d => byDay.get(d).length);
     const hidden = Math.max(0, rows.length - MAX_ROWS);
     rows = rows.slice(0, MAX_ROWS);
 
@@ -749,6 +807,22 @@ __REPORT_JSON__
         blocks.push(blk);
       });
       blockRows.push(blocks);
+      // Touch: a tap shows the visit nearest the finger, so thin marks are easy to hit.
+      strip.classList.add("hv");
+      strip.addEventListener("pointerdown", e => {
+        if (e.pointerType === "mouse" || !blocks.length) return;
+        let best = null, bd = Infinity;
+        for (const blk of blocks) {
+          const rc = blk.getBoundingClientRect();
+          const dx = e.clientX < rc.left ? rc.left - e.clientX : e.clientX > rc.right ? e.clientX - rc.right : 0;
+          if (dx < bd) { bd = dx; best = blk; }
+        }
+        if (best && bd <= 24) {
+          e.preventDefault();
+          if (document.activeElement === best) best.blur();
+          best.focus({ preventScroll: true });
+        } else hideTip();
+      });
       if (ds === TODAY && NOW < we) { const nl = el("div", "nowl"); nl.style.left = pos(NOW); nl.title = "Now"; strip.append(nl); }
       const tot = sum(list);
       const label = el("div", "tl-day" + (ds === TODAY ? " today" : ""), ds === TODAY ? "Today" : (n ? fmtDayShort(ds) : fmtDay(ds)));
@@ -880,7 +954,7 @@ __REPORT_JSON__
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
     const inMarks = document.activeElement.closest && document.activeElement.closest("#timeline, .spark");
     if (!typing && !inMarks && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")
-        && (document.activeElement === document.body || document.activeElement.closest(".daynav"))) {
+        && (document.activeElement === document.body || document.activeElement.closest(".daynav") || document.activeElement.closest("#ranges"))) {
       e.preventDefault(); stepDay(e.key === "ArrowLeft" ? -1 : 1); return;
     }
     if (e.key !== "Escape") return;

@@ -27,11 +27,12 @@ die() { echo "${RED}Error:${R} $*" >&2; exit 1; }
 # --- settings: keep what's in the config, change only what was passed --------
 INTERVAL=5; IDLE_LIMIT=120; COUNT_VIDEO=1
 # shellcheck disable=SC1090
-[ -f "$CONFIG" ] && . "$CONFIG"
+[ -f "$CONFIG" ] && . "$CONFIG" 2>/dev/null
+FLAG_INTERVAL=0; FLAG_IDLE=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --interval)   INTERVAL="${2:-}"; shift 2 || die "--interval needs a number" ;;
-    --idle-limit) IDLE_LIMIT="${2:-}"; shift 2 || die "--idle-limit needs a number" ;;
+    --interval)   INTERVAL="${2:-}"; FLAG_INTERVAL=1; shift 2 || die "--interval needs a number" ;;
+    --idle-limit) IDLE_LIMIT="${2:-}"; FLAG_IDLE=1; shift 2 || die "--idle-limit needs a number" ;;
     --no-video)   COUNT_VIDEO=0; shift ;;
     --video)      COUNT_VIDEO=1; shift ;;
     -h|--help)    sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -41,8 +42,14 @@ done
 # Same limits as tracker.sh; "08" means 8 (bash would read it as bad octal).
 whole() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; [ ${#1} -le 6 ] || return 1
           local n=$((10#$1)); [ "$n" -ge "$2" ] && [ "$n" -le "$3" ] || return 1; echo "$n"; }
-INTERVAL=$(whole "$INTERVAL" 1 3600) || die "--interval must be a whole number of seconds from 1 to 3600"
-IDLE_LIMIT=$(whole "$IDLE_LIMIT" 10 86400) || die "--idle-limit must be a whole number of seconds from 10 to 86400"
+# A bad value from a flag is an error; a bad value left in the config is
+# replaced by the default (re-running the installer is how you fix it).
+if v=$(whole "$INTERVAL" 1 3600); then INTERVAL=$v
+elif [ $FLAG_INTERVAL -eq 1 ]; then die "--interval must be a whole number of seconds from 1 to 3600"
+else echo "Note: INTERVAL='$INTERVAL' in $CONFIG was invalid; resetting it to 5."; INTERVAL=5; fi
+if v=$(whole "$IDLE_LIMIT" 10 86400); then IDLE_LIMIT=$v
+elif [ $FLAG_IDLE -eq 1 ]; then die "--idle-limit must be a whole number of seconds from 10 to 86400"
+else echo "Note: IDLE_LIMIT='$IDLE_LIMIT' in $CONFIG was invalid; resetting it to 120."; IDLE_LIMIT=120; fi
 case "$COUNT_VIDEO" in 0|1) ;; *) COUNT_VIDEO=1 ;; esac
 
 # --- files --------------------------------------------------------------------
@@ -95,12 +102,12 @@ if launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; then
 fi
 PREV_ACCESS=$(sed -n 's/^safari=//p' "$DEST/state" 2>/dev/null || true)
 rm -f "$DEST/state"   # so the checks below only see the new run
-ok=0
+ok=0; err=""
 for _ in 1 2 3 4 5; do
-  if launchctl bootstrap "$DOMAIN" "$PLIST" 2>/dev/null; then ok=1; break; fi
+  if err=$(launchctl bootstrap "$DOMAIN" "$PLIST" 2>&1); then ok=1; break; fi
   sleep 1
 done
-[ $ok -eq 1 ] || die "could not start the tracker (launchctl bootstrap failed). Try again in a few seconds."
+[ $ok -eq 1 ] || die "could not start the tracker. launchctl said: ${err:-nothing}. Try again in a few seconds."
 
 # Make sure it actually runs (its first check writes the state file).
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -f "$DEST/state" ] && break; sleep 0.5; done
@@ -115,7 +122,7 @@ fi
 
 # --- put `safari-time` on the PATH -------------------------------------------
 linked=""
-for dir in "$HOME/.local/bin" "$HOME/bin" "/opt/homebrew/bin" "/usr/local/bin"; do
+for dir in "$HOME/.local/bin" "$HOME/bin"; do   # never into Homebrew's folders
   case ":$PATH:" in *":$dir:"*) ;; *) continue ;; esac
   if [ -d "$dir" ] && [ -w "$dir" ]; then
     ln -sf "$DEST/safari-time" "$dir/safari-time" && linked="$dir/safari-time" && break
@@ -159,6 +166,8 @@ while [ $i -lt 180 ]; do
     printf "\r%s Waiting for you to open a page in Safari... (press Enter to skip) " "${spin:$((i % 4)):1}"
     if read -r -t 1 _ 2>/dev/null; then result="skipped"; break; fi
   else
+    [ $i -eq 0 ] && echo "Waiting up to 1 minute for you to open a page in Safari..."
+    [ $i -ge 60 ] && break
     sleep 1
   fi
   i=$((i + 1))
