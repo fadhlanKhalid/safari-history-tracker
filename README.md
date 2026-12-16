@@ -36,12 +36,14 @@ cd safari-history-tracker && ./install.sh
 ```
 
 The installer starts the tracker, adds a `safari-time` command and then waits
-for you to switch to Safari. macOS will ask whether **"bash"** may control
-**"Safari"**: click **Allow**. The installer confirms when recording works.
+for you to switch to Safari. macOS will ask whether **"bash"** (or
+**"osascript"**) may control **"Safari"**: click **OK**. The installer confirms
+when recording works; press Enter to skip the wait.
 
-> **Why "bash"?** The tracker is a bash script, so macOS names it after bash.
-> The permission lets bash scripts started by your user account control Safari.
-> This tracker only reads the URL and title of the front tab.
+> **What that permission means.** The tracker is a script, so macOS names the
+> program that runs it, not the tracker. The grant applies to that program, so
+> other scripts it runs for your account could also control Safari. The tracker
+> only reads the URL and title of the front tab.
 
 The tracker starts by itself at every login.
 
@@ -60,10 +62,11 @@ The tracker starts by itself at every login.
 The dashboard is a snapshot: run `safari-time report` again to refresh it. In
 it you can:
 
-- pick a range or a single day,
+- pick a range or a single day (‹ › or the arrow keys step through days; a
+  single day zooms in on the hours you were browsing),
 - click a site (in the list or the legend) to focus on it, and press Esc to go back,
 - search titles and URLs,
-- hover over the timeline to see each visit,
+- hover over the timeline to see each visit, or Tab into it and use the arrow keys,
 - bookmark a view: the address keeps the filters.
 
 ## Settings
@@ -89,8 +92,10 @@ run `safari-time restart`.
 Run `safari-time status`. It tells you:
 
 - **"macOS is blocking access to Safari's tabs"**: open *System Settings →
-  Privacy & Security → Automation*, find **bash**, turn on **Safari**, then run
-  `safari-time restart`.
+  Privacy & Security → Automation*, find **bash** (or **osascript**), turn on
+  **Safari**, then run `safari-time restart`.
+- **"Some settings … are invalid"**: fix `~/.safari-time/config` (whole numbers
+  only), then run `safari-time restart`.
 - **"Tracker not running"**: run `./install.sh` again. Its log is
   `~/.safari-time/tracker.log`.
 
@@ -98,7 +103,8 @@ Run `safari-time status`. It tells you:
 
 - **Private windows are recorded too.** AppleScript can't tell a private tab
   from a normal one.
-- Only the tab in front counts.
+- Only the tab in front counts. Local files (`file://`) are listed as "Local
+  files"; the dashboard itself is never counted.
 - Times are accurate to about the check interval (5 seconds).
 
 ## Uninstall
@@ -109,4 +115,4 @@ Run `safari-time status`. It tells you:
 
 This keeps your history; `./uninstall.sh --purge` deletes it too. To withdraw
 the Safari permission, turn it off under *System Settings → Privacy & Security
-→ Automation → bash*.
+→ Automation → bash* (or *osascript*).

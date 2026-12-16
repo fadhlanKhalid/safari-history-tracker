@@ -44,9 +44,9 @@ case "$IDLE_LIMIT" in ''|*[!0-9]*|0) die "--idle-limit must be a whole number of
 # --- files --------------------------------------------------------------------
 mkdir -p "$DEST" "$HOME/Library/LaunchAgents"
 chmod 700 "$DEST"
-cp "$SRC/tracker.sh" "$SRC/safari-time" "$SRC/dashboard.html" "$DEST/"
+cp "$SRC/tracker.sh" "$SRC/safari-time" "$SRC/dashboard.template.html" "$DEST/"
 chmod 700 "$DEST/tracker.sh" "$DEST/safari-time"
-chmod 600 "$DEST/dashboard.html"
+chmod 600 "$DEST/dashboard.template.html"
 for f in history.db history.db-wal history.db-shm tracker.log dashboard.html state; do
   [ -f "$DEST/$f" ] && chmod 600 "$DEST/$f"
 done
@@ -122,26 +122,32 @@ fi
 # --- one-time macOS permission ------------------------------------------------
 echo
 echo "${B}Last step:${R} switch to Safari and open any web page."
-echo "macOS will ask whether ${B}\"bash\"${R} may control ${B}\"Safari\"${R}. Click ${B}Allow${R}."
-echo "${DIM}(The tracker is a bash script, so macOS names it \"bash\". It only reads the URL and title of the front tab.)${R}"
+echo "macOS will ask whether ${B}\"bash\"${R} (or ${B}\"osascript\"${R}) may control ${B}\"Safari\"${R}. Click ${B}OK${R}/${B}Allow${R}."
+echo "${DIM}(The tracker is a script, so macOS names the program that runs it. It only reads the URL and title of the front tab.)${R}"
 echo
-printf "Waiting for Safari"
 result=""
-for _ in $(seq 1 120); do
+spin='|/-\'
+i=0
+while [ $i -lt 180 ]; do
   s=$(sed -n 's/^safari=//p' "$DEST/state" 2>/dev/null || true)
   case "$s" in ok|denied) result="$s"; break ;; esac
-  printf "."
-  sleep 1
+  if [ -t 0 ] && [ -t 1 ]; then
+    printf "\r%s Waiting for you to open a page in Safari... (press Enter to skip) " "${spin:$((i % 4)):1}"
+    if read -r -t 1 _ 2>/dev/null; then result="skipped"; break; fi
+  else
+    sleep 1
+  fi
+  i=$((i + 1))
 done
-echo
+[ -t 1 ] && printf "\r%-72s\r" ""
 case "$result" in
   ok)
     echo "${GRN}✓${R} Recording. Browse as usual, then run ${B}$CMD report${R} to see your time." ;;
   denied)
     echo "${RED}✗${R} macOS blocked access to Safari."
-    echo "  Open System Settings > Privacy & Security > Automation, find \"bash\", turn on \"Safari\","
+    echo "  Open System Settings > Privacy & Security > Automation, find \"bash\" (or \"osascript\"), turn on \"Safari\","
     echo "  then run: $CMD restart" ;;
   *)
-    echo "Didn't see Safari yet; that's fine. Open a page in Safari whenever you like,"
-    echo "then check with: ${B}$CMD status${R}" ;;
+    echo "No problem. The next time you open a page in Safari, macOS will ask for the permission;"
+    echo "then check that it's recording with: ${B}$CMD status${R}" ;;
 esac

@@ -24,7 +24,7 @@ while [ -L "$SELF" ]; do
   case "$link" in /*) SELF="$link" ;; *) SELF="$(dirname "$SELF")/$link" ;; esac
 done
 SELF_DIR="$(cd "$(dirname "$SELF")" && pwd)"
-TEMPLATE="$SELF_DIR/dashboard.html"
+TEMPLATE="$SELF_DIR/dashboard.template.html"
 LABEL="com.safari-time.tracker"
 
 if [ -t 1 ]; then B=$'\033[1m'; DIM=$'\033[2m'; GRN=$'\033[32m'; RED=$'\033[31m'; YEL=$'\033[33m'; R=$'\033[0m'
@@ -64,7 +64,10 @@ per_site() {  # since label
   total=$(db "SELECT COALESCE(SUM(MAX(0, end_ts - MAX(start_ts, $since))), 0) FROM visits WHERE end_ts > $since;")
   echo "${B}$label${R}  ${DIM}$(fmt_dur "$total") in Safari${R}"
   if [ "$total" -eq 0 ]; then
-    echo "Nothing recorded yet. Run 'safari-time status' if you expected something."
+    local last
+    last=$(db "SELECT datetime(end_ts,'unixepoch','localtime') || ' on ' || domain FROM visits ORDER BY end_ts DESC LIMIT 1;")
+    if [ -n "$last" ]; then echo "Nothing in this period. Last visit: $last"
+    else echo "Nothing recorded yet. Run 'safari-time status' if you expected something."; fi
     return
   fi
   echo
@@ -104,7 +107,9 @@ case "$cmd" in
     db -column -header "
       SELECT datetime(start_ts,'unixepoch','localtime') AS start,
              time(end_ts,'unixepoch','localtime') AS \"end\",
-             printf('%dm %02ds', (end_ts-start_ts)/60, (end_ts-start_ts)%60) AS duration,
+             CASE WHEN end_ts-start_ts >= 3600 THEN printf('%dh %02dm', (end_ts-start_ts)/3600, (end_ts-start_ts)%3600/60)
+                  WHEN end_ts-start_ts >= 60 THEN printf('%dm %02ds', (end_ts-start_ts)/60, (end_ts-start_ts)%60)
+                  ELSE printf('%ds', end_ts-start_ts) END AS duration,
              domain AS site, substr(title, 1, 60) AS page
       FROM visits ORDER BY start_ts DESC LIMIT $n;"
     ;;
@@ -130,8 +135,10 @@ case "$cmd" in
     arg="${1:-90}"
     if [ "$arg" = "all" ]; then since=0
     else days=$(number_arg "$arg" 90 "DAYS") || exit 1; since=$(days_ago_midnight $((days - 1))); fi
-    [ -f "$TEMPLATE" ] && [ -r "$TEMPLATE" ] || die "dashboard template missing ($TEMPLATE). Re-run ./install.sh"
+    [ -s "$TEMPLATE" ] && [ -r "$TEMPLATE" ] || die "dashboard template missing or empty ($TEMPLATE). Re-run ./install.sh"
+    grep -q '^__REPORT_JSON__$' "$TEMPLATE" || die "dashboard template is damaged ($TEMPLATE). Re-run ./install.sh"
     out="$DATA_DIR/dashboard.html"
+    [ "$TEMPLATE" -ef "$out" ] && die "the dashboard template and the report are the same file. Re-run ./install.sh"
     json=$(mktemp "$DATA_DIR/.report.XXXXXX") || die "cannot create a temp file in $DATA_DIR"
     trap 'rm -f "$json"' EXIT
     {
@@ -143,7 +150,7 @@ case "$cmd" in
     } | sed 's/</\\u003c/g; s/>/\\u003e/g' > "$json"   # page titles can't break out of <script>
     awk -v f="$json" '
       $0 == "__REPORT_JSON__" { while ((getline line < f) > 0) print line; next }
-      { print }' "$TEMPLATE" > "$out"
+      { print }' "$TEMPLATE" > "$out.tmp" && mv -f "$out.tmp" "$out" || die "could not write $out"
     echo "Dashboard: $out"
     if command -v open >/dev/null; then open "$out"; fi
     ;;
@@ -152,12 +159,17 @@ case "$cmd" in
     pid=$(tracker_pid)
     tick=$(state_get tick); access=$(state_get safari)
     now=$(date +%s)
+    installed=1
     if [ -n "$pid" ]; then
       echo "${GRN}●${R} Tracker running (pid $pid)"
     elif launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
       echo "${RED}●${R} Tracker installed but not running. It may be crashing; see $LOGFILE"
     else
       echo "${RED}●${R} Tracker not installed. Run ./install.sh from the project folder."
+      installed=0; access=""
+    fi
+    if [ "$(state_get config_ok)" = "0" ]; then
+      echo "${YEL}●${R} Some settings in $DATA_DIR/config are invalid, so defaults are used; see $LOGFILE"
     fi
     if [ -n "$tick" ]; then
       age=$((now - tick))
@@ -171,7 +183,7 @@ case "$cmd" in
                echo "    Fix: System Settings > Privacy & Security > Automation > allow it to control Safari,"
                echo "    then run: safari-time restart" ;;
       error)   echo "${YEL}●${R} Couldn't read Safari's tabs last time; see $LOGFILE" ;;
-      *)       echo "${DIM}●${R} Safari access not checked yet: switch to Safari and open a web page" ;;
+      *)       [ $installed -eq 1 ] && echo "${DIM}●${R} Safari access not checked yet: switch to Safari and open a web page" ;;
     esac
     if [ -f "$DB" ]; then
       today=$(days_ago_midnight 0)
@@ -180,7 +192,7 @@ case "$cmd" in
       last=$(db "SELECT datetime(end_ts,'unixepoch','localtime') || '  ' || domain FROM visits ORDER BY end_ts DESC LIMIT 1;")
       [ -n "$last" ] && echo "  Last recorded: $last"
     fi
-    if [ -n "$tick" ]; then
+    if [ -n "$tick" ] && [ $installed -eq 1 ]; then
       echo "  ${DIM}Checks every $(state_get interval)s; stops counting after $(state_get idle_limit)s idle. Settings: $DATA_DIR/config${R}"
     fi
     ;;
