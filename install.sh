@@ -26,8 +26,28 @@ die() { echo "${RED}Error:${R} $*" >&2; exit 1; }
 
 # --- settings: keep what's in the config, change only what was passed --------
 INTERVAL=5; IDLE_LIMIT=120; COUNT_VIDEO=1
-# shellcheck disable=SC1090
-[ -f "$CONFIG" ] && . "$CONFIG" 2>/dev/null
+# The config is parsed, never run as code (same rules as tracker.sh), so a
+# hand-edited "INTERVAL = 10" or a typo can't break the installer.
+CONFIG_BAD=""
+read_config() {  # file
+  local raw line val n=0
+  [ -f "$1" ] || return 0
+  while IFS= read -r raw || [ -n "$raw" ]; do
+    n=$((n + 1))
+    line="${raw%%#*}"
+    line="${line//[[:space:]]/}"
+    [ -z "$line" ] && continue
+    val="${line#*=}"
+    val="${val#[\"\']}"; val="${val%[\"\']}"
+    case "$line" in
+      INTERVAL=*)    INTERVAL=$val ;;
+      IDLE_LIMIT=*)  IDLE_LIMIT=$val ;;
+      COUNT_VIDEO=*) COUNT_VIDEO=$val ;;
+      *) CONFIG_BAD="$CONFIG_BAD    line $n: $raw"$'\n' ;;
+    esac
+  done < "$1"
+}
+read_config "$CONFIG"
 FLAG_INTERVAL=0; FLAG_IDLE=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -50,7 +70,11 @@ else echo "Note: INTERVAL='$INTERVAL' in $CONFIG was invalid; resetting it to 5.
 if v=$(whole "$IDLE_LIMIT" 10 86400); then IDLE_LIMIT=$v
 elif [ $FLAG_IDLE -eq 1 ]; then die "--idle-limit must be a whole number of seconds from 10 to 86400"
 else echo "Note: IDLE_LIMIT='$IDLE_LIMIT' in $CONFIG was invalid; resetting it to 120."; IDLE_LIMIT=120; fi
-case "$COUNT_VIDEO" in 0|1) ;; *) COUNT_VIDEO=1 ;; esac
+case "$COUNT_VIDEO" in 0|1) ;; *) echo "Note: COUNT_VIDEO='$COUNT_VIDEO' in $CONFIG was invalid; resetting it to 1."; COUNT_VIDEO=1 ;; esac
+if [ -n "$CONFIG_BAD" ]; then
+  echo "Note: these lines in $CONFIG weren't NAME=number, so they were dropped:"
+  printf '%s' "$CONFIG_BAD"
+fi
 
 # --- files --------------------------------------------------------------------
 mkdir -p "$DEST" "$HOME/Library/LaunchAgents"
@@ -121,34 +145,54 @@ if [ "$(sed -n 's/^config_ok=//p' "$DEST/state")" = "0" ]; then
 fi
 
 # --- put `safari-time` on the PATH -------------------------------------------
+# Link into a personal bin folder that is already on PATH (creating it if
+# needed); never into Homebrew's folders.
 linked=""
-for dir in "$HOME/.local/bin" "$HOME/bin"; do   # never into Homebrew's folders
+for dir in "$HOME/.local/bin" "$HOME/bin"; do
   case ":$PATH:" in *":$dir:"*) ;; *) continue ;; esac
-  if [ -d "$dir" ] && [ -w "$dir" ]; then
-    ln -sf "$DEST/safari-time" "$dir/safari-time" && linked="$dir/safari-time" && break
-  fi
+  mkdir -p "$dir" 2>/dev/null || continue
+  [ -w "$dir" ] || continue
+  ln -sf "$DEST/safari-time" "$dir/safari-time" && linked="$dir/safari-time" && break
 done
 if [ -z "$linked" ]; then
   mkdir -p "$HOME/.local/bin"
   ln -sf "$DEST/safari-time" "$HOME/.local/bin/safari-time"
+  case "${SHELL:-}" in
+    */fish) RC="$HOME/.config/fish/config.fish"; LINE='fish_add_path $HOME/.local/bin' ;;
+    */bash) RC="$HOME/.bash_profile"; LINE='export PATH="$HOME/.local/bin:$PATH"' ;;
+    *)      RC="$HOME/.zshrc";        LINE='export PATH="$HOME/.local/bin:$PATH"' ;;
+  esac
+  SHORT_RC="~${RC#$HOME}"
+  if grep -qsF "$LINE" "$RC"; then
+    linked="pending"   # already added earlier; a new terminal window picks it up
+  elif [ -t 0 ] && [ -t 1 ]; then
+    printf "\nAdd ~/.local/bin to your PATH in %s, so you can type just 'safari-time'? [Y/n] " "$SHORT_RC"
+    read -r answer || answer=n
+    case "$answer" in
+      ""|[Yy]*) mkdir -p "$(dirname "$RC")"
+                printf '\n# Added by Safari Time Tracker\n%s\n' "$LINE" >> "$RC" && linked="pending" ;;
+    esac
+  fi
 fi
 
 echo
 echo "${GRN}✓${R} Tracker installed and running ${DIM}(every ${INTERVAL}s, idle limit ${IDLE_LIMIT}s)${R}"
-if [ -n "$linked" ]; then
+if [ "$linked" = "pending" ]; then
+  echo "${GRN}✓${R} Command installed: ${B}safari-time${R} ${DIM}(works in new terminal windows; in this one use ~/.local/bin/safari-time)${R}"
+  CMD="safari-time"
+elif [ -n "$linked" ]; then
   echo "${GRN}✓${R} Command installed: ${B}safari-time${R}"
   CMD="safari-time"
 else
-  case "${SHELL:-}" in */bash) RC="~/.bash_profile" ;; */fish) RC="~/.config/fish/config.fish" ;; *) RC="~/.zshrc" ;; esac
-  echo "${DIM}  To type just 'safari-time', add this line to $RC and open a new terminal:${R}"
-  echo "    export PATH=\"\$HOME/.local/bin:\$PATH\""
+  echo "${DIM}  To type just 'safari-time', run this once, then open a new terminal window:${R}"
+  echo "    echo '$LINE' >> $SHORT_RC"
   CMD="~/.local/bin/safari-time"
 fi
 
 # --- one-time macOS permission ------------------------------------------------
 if [ "$PREV_ACCESS" = "ok" ]; then
   echo "${GRN}✓${R} Safari access was already allowed. Updated and recording."
-  echo "  Run ${B}$CMD status${R} any time to check."
+  echo "  ${B}$CMD${R} shows today's time, ${B}$CMD report${R} opens the dashboard, ${B}$CMD status${R} checks the tracker."
   exit 0
 fi
 echo
@@ -175,11 +219,14 @@ done
 [ -t 1 ] && printf "\r%-72s\r" ""
 case "$result" in
   ok)
-    echo "${GRN}✓${R} Recording. Browse as usual, then run ${B}$CMD report${R} to see your time." ;;
+    echo "${GRN}✓${R} Recording. Browse as usual, then:"
+    echo "    ${B}$CMD${R}          today's time per site"
+    echo "    ${B}$CMD report${R}   the dashboard (timeline, sites, every visit)" ;;
   denied)
     echo "${RED}✗${R} macOS blocked access to Safari."
     echo "  Open System Settings > Privacy & Security > Automation, find \"bash\" (or \"osascript\"), turn on \"Safari\","
-    echo "  then run: $CMD restart" ;;
+    echo "  then run: $CMD restart"
+    echo "  ${DIM}If \"bash\" isn't in that list, see Troubleshooting in the README.${R}" ;;
   *)
     echo "No problem. The next time you open a page in Safari, macOS will ask for the permission;"
     echo "then check that it's recording with: ${B}$CMD status${R}" ;;

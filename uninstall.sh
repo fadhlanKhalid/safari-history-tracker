@@ -12,10 +12,18 @@ DEST="${DEST:-${SAFARI_TIME_HOME:-$HOME/.safari-time}}"
 
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 rm -f "$PLIST"
-rm -f "$DEST/tracker.sh" "$DEST/safari-time" "$DEST/uninstall.sh" "$DEST/dashboard.template.html" "$DEST/dashboard.html" "$DEST/state" "$DEST/.osascript.err"
+rm -f "$DEST/tracker.sh" "$DEST/safari-time" "$DEST/uninstall.sh" "$DEST/dashboard.template.html" "$DEST/dashboard.html" "$DEST/state" "$DEST/.osascript.err" "$DEST/config-errors"
 for dir in "$HOME/.local/bin" "$HOME/bin" "/opt/homebrew/bin" "/usr/local/bin"; do
   link="$dir/safari-time"
   if [ -L "$link" ] && [ "$(readlink "$link")" = "$DEST/safari-time" ]; then rm -f "$link"; fi
+done
+
+# Take out the PATH line the installer may have added (and only that line).
+for rc in "$HOME/.zshrc" "$HOME/.bash_profile" "$HOME/.config/fish/config.fish"; do
+  [ -f "$rc" ] && grep -q '^# Added by Safari Time Tracker$' "$rc" || continue
+  tmp="$rc.safari-time.tmp"
+  awk 'skip { skip = 0; next } $0 == "# Added by Safari Time Tracker" { skip = 1; next } { print }' "$rc" > "$tmp" &&
+    cat "$tmp" > "$rc" && rm -f "$tmp" && echo "Removed the PATH line it added to ${rc/#$HOME/\~}."
 done
 
 if [ "${1:-}" = "--purge" ]; then

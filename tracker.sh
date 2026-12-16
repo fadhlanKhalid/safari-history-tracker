@@ -20,12 +20,35 @@ DB="$DATA_DIR/history.db"
 STATE="$DATA_DIR/state"
 CONFIG="$DATA_DIR/config"
 
+log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*"; }
+
+# The config is parsed, never run as code: a hand-edited line such as
+# "INTERVAL = 10" or a typo must neither kill nor silently confuse the tracker.
+read_config() {  # file
+  local raw line val n=0
+  [ -f "$1" ] || return 0
+  while IFS= read -r raw || [ -n "$raw" ]; do
+    n=$((n + 1))
+    line="${raw%%#*}"
+    line="${line//[[:space:]]/}"     # values are numbers, so all blanks can go
+    [ -z "$line" ] && continue
+    val="${line#*=}"
+    val="${val#[\"\']}"; val="${val%[\"\']}"
+    case "$line" in
+      INTERVAL=*)    INTERVAL=$val ;;
+      IDLE_LIMIT=*)  IDLE_LIMIT=$val ;;
+      COUNT_VIDEO=*) COUNT_VIDEO=$val ;;
+      *) CONFIG_BAD="$CONFIG_BAD${CONFIG_BAD:+; }line $n: $raw" ;;
+    esac
+  done < "$1"
+}
+
 # Defaults; ~/.safari-time/config can override them (see README).
 INTERVAL=5        # seconds between samples
 IDLE_LIMIT=120    # stop counting after this many seconds without input
 COUNT_VIDEO=1     # 1 = keep counting while a video plays in Safari
-# shellcheck disable=SC1090
-[ -f "$CONFIG" ] && . "$CONFIG"
+CONFIG_BAD=""   # config lines that could not be understood
+read_config "$CONFIG"
 INTERVAL="${SAFARI_TIME_INTERVAL:-$INTERVAL}"
 IDLE_LIMIT="${SAFARI_TIME_IDLE_LIMIT:-$IDLE_LIMIT}"
 COUNT_VIDEO="${SAFARI_TIME_COUNT_VIDEO:-$COUNT_VIDEO}"
@@ -33,11 +56,14 @@ COUNT_VIDEO="${SAFARI_TIME_COUNT_VIDEO:-$COUNT_VIDEO}"
 mkdir -p "$DATA_DIR"
 chmod 700 "$DATA_DIR"
 
-log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*"; }
-
-# A hand-edited config must not crash or busy-loop the tracker.
-# Prints the value as a plain decimal (so "08" is 8, not an octal error).
+# A hand-edited config must not crash or busy-loop the tracker. Problems are
+# logged and also kept in config-errors, which `safari-time status` shows.
 CONFIG_OK=1
+CONFIG_ERRS=""
+config_problem() {
+  log "WARNING: $1"; CONFIG_OK=0; CONFIG_ERRS="$CONFIG_ERRS$1"$'\n'
+}
+# Prints the value as a plain decimal (so "08" is 8, not an octal error).
 whole() {  # value min max
   case "$1" in ''|*[!0-9]*) return 1 ;; esac
   [ ${#1} -le 6 ] || return 1
@@ -45,11 +71,14 @@ whole() {  # value min max
   [ "$n" -ge "$2" ] && [ "$n" -le "$3" ] || return 1
   echo "$n"
 }
+[ -n "$CONFIG_BAD" ] && config_problem "not NAME=number, ignored: $CONFIG_BAD"
 if v=$(whole "$INTERVAL" 1 3600); then INTERVAL=$v
-else log "WARNING: INTERVAL='$INTERVAL' in $CONFIG must be 1-3600 seconds; using 5"; INTERVAL=5; CONFIG_OK=0; fi
+else config_problem "INTERVAL='$INTERVAL' must be 1-3600 seconds; using 5"; INTERVAL=5; fi
 if v=$(whole "$IDLE_LIMIT" 10 86400); then IDLE_LIMIT=$v
-else log "WARNING: IDLE_LIMIT='$IDLE_LIMIT' in $CONFIG must be 10-86400 seconds; using 120"; IDLE_LIMIT=120; CONFIG_OK=0; fi
-case "$COUNT_VIDEO" in 0|1) ;; *) log "WARNING: COUNT_VIDEO='$COUNT_VIDEO' in $CONFIG must be 0 or 1; using 1"; COUNT_VIDEO=1; CONFIG_OK=0 ;; esac
+else config_problem "IDLE_LIMIT='$IDLE_LIMIT' must be 10-86400 seconds; using 120"; IDLE_LIMIT=120; fi
+case "$COUNT_VIDEO" in 0|1) ;; *) config_problem "COUNT_VIDEO='$COUNT_VIDEO' must be 0 or 1; using 1"; COUNT_VIDEO=1 ;; esac
+if [ -n "$CONFIG_ERRS" ]; then printf '%s' "$CONFIG_ERRS" > "$DATA_DIR/config-errors"
+else rm -f "$DATA_DIR/config-errors"; fi
 GAP=$((INTERVAL * 3))   # a longer silence (sleep, lock) ends a visit
 FLUSH_EVERY=15          # seconds between database writes while on one page
 
@@ -118,7 +147,6 @@ end tell
 APPLESCRIPT
 
 SAFARI_ACCESS="unknown"   # ok | denied | error | unknown
-ERRFILE="$DATA_DIR/.osascript.err"
 
 # Sets TAB to "URL<TAB>title" of the tab in front, or to nothing.
 # (Not run in a subshell, so SAFARI_ACCESS updates stick.)
@@ -126,10 +154,12 @@ TAB=""
 safari_tab() {
   local out rc err new
   TAB=""
-  out=$(osascript -e "$FRONT_TAB_SCRIPT" 2>"$ERRFILE")
-  rc=$?
-  if [ $rc -ne 0 ]; then
-    err=$(cat "$ERRFILE" 2>/dev/null)
+  # stderr is captured in memory, so a check writes nothing to disk.
+  out=$(osascript -e "$FRONT_TAB_SCRIPT" 2>&1; printf '\n%s' "$?")
+  rc=${out##*$'\n'}; out=${out%$'\n'*}
+  while [ "${out%$'\n'}" != "$out" ]; do out=${out%$'\n'}; done   # as $( ) would
+  if [ "$rc" != "0" ]; then
+    err=$out
     case "$err" in
       *-1743*|*"Not authorized"*|*"not allowed"*) new="denied" ;;
       *) new="error" ;;

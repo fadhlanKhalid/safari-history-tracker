@@ -38,7 +38,9 @@ cd safari-history-tracker && ./install.sh
 The installer starts the tracker, adds a `safari-time` command and then waits
 for you to switch to Safari. macOS will ask whether **"bash"** (or
 **"osascript"**) may control **"Safari"**: click **OK**. The installer confirms
-when recording works; press Enter to skip the wait.
+when recording works; press Enter to skip the wait. If `~/.local/bin` isn't on
+your PATH yet, it offers to add it to your shell's startup file (the uninstaller
+takes that line out again).
 
 > **What that permission means.** The tracker is a script, so macOS names the
 > program that runs it, not the tracker. The grant applies to that program, so
@@ -61,12 +63,15 @@ The tracker starts by itself at every login.
 | `safari-time config` | Show the settings; `config --edit` edits them and restarts the tracker |
 | `safari-time restart` | Restart the tracker |
 | `safari-time uninstall` | Stop and remove the tracker (keeps your history) |
+| `safari-time version` | The installed version |
 
 The dashboard is a snapshot: run `safari-time report` again to refresh it. In
 it you can:
 
 - pick a range or a single day (‹ › or the arrow keys step through days; a
   single day zooms in on the hours you were browsing),
+- on "All" (or any range over a month), see every day as a square in a
+  calendar, darker for more time, and click one to open that day,
 - click a site (in the list or the legend) to focus on it, and press Esc to go back,
 - search titles and URLs,
 - hover over the timeline to see each visit, or Tab into it and use the arrow keys,
@@ -88,8 +93,9 @@ settings):
 | `--no-video` / `--video` | video on | Whether a playing video keeps time counting while you're idle |
 
 They're saved in `~/.safari-time/config`; `safari-time config --edit` changes
-them and restarts the tracker. Invalid values fall back to the defaults, and
-`safari-time status` says so.
+them and restarts the tracker. Each line is `NAME=number`; the file is read as
+settings, never run as a script. Invalid values fall back to the defaults, and
+`safari-time status` shows exactly which line is wrong.
 
 ## Troubleshooting
 
@@ -97,9 +103,14 @@ Run `safari-time status`. It tells you:
 
 - **"macOS is blocking access to Safari's tabs"**: open *System Settings →
   Privacy & Security → Automation*, find **bash** (or **osascript**), turn on
-  **Safari**, then run `safari-time restart`.
-- **"Some settings … are invalid"**: fix `~/.safari-time/config` (whole numbers
-  only), then run `safari-time restart`.
+  **Safari**, then run `safari-time restart`. If **bash** isn't in that list,
+  macOS hasn't asked yet: run `safari-time restart` and open a page in
+  Safari. If you once clicked *Don't Allow* and it never asks again, run
+  `tccutil reset AppleEvents` (this makes macOS ask again for **every** app's
+  Automation permission), then restart the tracker and open a page.
+- **"Some settings … are invalid"**: run `safari-time config --edit`. Each line
+  is `NAME=number`, e.g. `INTERVAL=10`. Re-running `./install.sh` also resets
+  invalid values to the defaults.
 - **"Tracker not running"** or **"keeps restarting"**: run `./install.sh`
   again. Its log is `~/.safari-time/tracker.log`.
 
@@ -112,7 +123,8 @@ Run `safari-time status`. It tells you:
 - Times are accurate to a few seconds. While you stay on one page, its time is
   saved every 15 seconds, so the newest few seconds may not show yet.
 - The dashboard is a file in `~/.safari-time/dashboard.html`. If you reopen it
-  on a later day, it tells you it's a snapshot.
+  more than an hour after making it, it tells you it's a snapshot, and "so far
+  today" comparisons use the time it was made.
 
 ## Uninstall
 

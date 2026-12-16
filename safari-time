@@ -11,23 +11,28 @@
 #   safari-time config [--edit]    show the settings, or edit them and restart
 #   safari-time restart            restart the tracker
 #   safari-time uninstall          stop and remove the tracker (keeps your history)
-#   safari-time help               this help
+#   safari-time help | version     this help, or the version number
 
 set -u
 umask 077
 
-DATA_DIR="${SAFARI_TIME_HOME:-$HOME/.safari-time}"
-DB="$DATA_DIR/history.db"
-STATE="$DATA_DIR/state"
-LOGFILE="$DATA_DIR/tracker.log"
 SELF="$0"
 while [ -L "$SELF" ]; do
   link=$(readlink "$SELF")
   case "$link" in /*) SELF="$link" ;; *) SELF="$(dirname "$SELF")/$link" ;; esac
 done
 SELF_DIR="$(cd "$(dirname "$SELF")" && pwd)"
+# The installed copy lives in the data folder (next to its config), so it
+# finds the data even when installed somewhere other than ~/.safari-time.
+if [ -n "${SAFARI_TIME_HOME:-}" ]; then DATA_DIR="$SAFARI_TIME_HOME"
+elif [ -f "$SELF_DIR/config" ] && [ -f "$SELF_DIR/tracker.sh" ]; then DATA_DIR="$SELF_DIR"
+else DATA_DIR="$HOME/.safari-time"; fi
+DB="$DATA_DIR/history.db"
+STATE="$DATA_DIR/state"
+LOGFILE="$DATA_DIR/tracker.log"
 TEMPLATE="$SELF_DIR/dashboard.template.html"
 LABEL="com.safari-time.tracker"
+VERSION="1.1"
 
 if [ -t 1 ]; then B=$'\033[1m'; DIM=$'\033[2m'; GRN=$'\033[32m'; RED=$'\033[31m'; YEL=$'\033[33m'; R=$'\033[0m'
 else B=""; DIM=""; GRN=""; RED=""; YEL=""; R=""; fi
@@ -46,8 +51,15 @@ number_arg() {
   case "$v" in
     ''|*[!0-9]*) die "$3 must be a whole number (got '$v'). Try: safari-time help" ;;
   esac
-  [ "$v" -gt 0 ] 2>/dev/null || die "$3 must be at least 1."
+  [ ${#v} -le 9 ] || die "$3 is too large (got '$v')."
+  v=$((10#$v))   # "08" means 8, not a bad octal number
+  [ "$v" -gt 0 ] || die "$3 must be at least 1."
   printf '%s' "$v"
+}
+
+config_errors() {  # what the tracker found wrong in the config at its last start
+  if [ -s "$DATA_DIR/config-errors" ]; then sed 's/^/    /' "$DATA_DIR/config-errors"
+  else echo "    (details in $LOGFILE)"; fi
 }
 
 days_ago_midnight() {  # midnight N days ago, local time, DST-safe
@@ -206,7 +218,9 @@ case "$cmd" in
       installed=0; access=""
     fi
     if [ "$(state_get config_ok)" = "0" ]; then
-      echo "${YEL}●${R} Some settings in $DATA_DIR/config are invalid, so defaults are used; see $LOGFILE"
+      echo "${YEL}●${R} Some settings in $DATA_DIR/config are invalid, so defaults are used for them:"
+      config_errors
+      echo "    Fix with: safari-time config --edit"
     fi
     if [ -n "$tick" ] && [ -n "$pid" ]; then
       age=$((now - tick))
@@ -249,7 +263,8 @@ case "$cmd" in
       launchctl kickstart -k "gui/$(id -u)/$LABEL" 2>/dev/null || die "saved, but the tracker couldn't be restarted. Try: safari-time restart"
       for _ in 1 2 3 4 5 6 7 8 9 10; do [ -f "$STATE" ] && break; sleep 0.5; done
       if [ ! -f "$STATE" ]; then echo "${YEL}Saved and restarted, but the tracker hasn't reported back yet. Check with: safari-time status${R}"
-      elif [ "$(state_get config_ok)" = "0" ]; then echo "${YEL}Saved. Some values are invalid, so defaults are used for those:${R}"; grep WARNING "$LOGFILE" | tail -n 3 | sed 's/^.*WARNING: /  /'
+      elif [ "$(state_get config_ok)" = "0" ]; then echo "${YEL}Saved, but some settings are invalid, so defaults are used for them:${R}"; config_errors
+                echo "  Run 'safari-time config --edit' again to fix them."
       else echo "${GRN}✓${R} Saved. The tracker is running with the new settings."; fi
       exit 0
     fi
@@ -271,6 +286,10 @@ case "$cmd" in
   restart)
     launchctl kickstart -k "gui/$(id -u)/$LABEL" 2>/dev/null || die "tracker isn't installed. Run ./install.sh"
     echo "Tracker restarted."
+    ;;
+
+  version|--version|-v)
+    echo "safari-time $VERSION"
     ;;
 
   help|-h|--help)
