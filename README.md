@@ -51,13 +51,16 @@ The tracker starts by itself at every login.
 
 | Command | What it does |
 |---|---|
-| `safari-time report` | Opens the dashboard for the last 90 days. `report 7` or `report all` change the period. |
+| `safari-time` | Today's time per site, in the terminal |
+| `safari-time report` | Opens the dashboard for the last 90 days. `report 7` or `report all` change the period; `--no-open` only writes the file. |
 | `safari-time today` | Time per site today, in the terminal |
 | `safari-time week` | Time per site over the last 7 days |
 | `safari-time log 50` | The last 50 visits, with start, end and duration |
 | `safari-time export visits.csv` | Everything as CSV (opens in Numbers or Excel) |
 | `safari-time status` | Is it running, is it allowed to read Safari, and what did it record today |
-| `safari-time restart` | Restart the tracker, for example after changing settings |
+| `safari-time config` | Show the settings; `config --edit` edits them and restarts the tracker |
+| `safari-time restart` | Restart the tracker |
+| `safari-time uninstall` | Stop and remove the tracker (keeps your history) |
 
 The dashboard is a snapshot: run `safari-time report` again to refresh it. In
 it you can:
@@ -84,8 +87,9 @@ settings):
 | `--idle-limit N` | `120` | Seconds without keyboard or mouse input before time stops counting |
 | `--no-video` / `--video` | video on | Whether a playing video keeps time counting while you're idle |
 
-They're saved in `~/.safari-time/config`. You can also edit that file and then
-run `safari-time restart`.
+They're saved in `~/.safari-time/config`; `safari-time config --edit` changes
+them and restarts the tracker. Invalid values fall back to the defaults, and
+`safari-time status` says so.
 
 ## Troubleshooting
 
@@ -96,8 +100,8 @@ Run `safari-time status`. It tells you:
   **Safari**, then run `safari-time restart`.
 - **"Some settings … are invalid"**: fix `~/.safari-time/config` (whole numbers
   only), then run `safari-time restart`.
-- **"Tracker not running"**: run `./install.sh` again. Its log is
-  `~/.safari-time/tracker.log`.
+- **"Tracker not running"** or **"keeps restarting"**: run `./install.sh`
+  again. Its log is `~/.safari-time/tracker.log`.
 
 ## Notes
 
@@ -105,14 +109,17 @@ Run `safari-time status`. It tells you:
   from a normal one.
 - Only the tab in front counts. Local files (`file://`) are listed as "Local
   files"; the dashboard itself is never counted.
-- Times are accurate to about the check interval (5 seconds).
+- Times are accurate to a few seconds. While you stay on one page, its time is
+  saved every 30 seconds, so the newest half-minute may not show yet.
+- The dashboard is a file in `~/.safari-time/dashboard.html`. If you reopen it
+  on a later day, it tells you it's a snapshot.
 
 ## Uninstall
 
 ```bash
-./uninstall.sh
+safari-time uninstall
 ```
 
-This keeps your history; `./uninstall.sh --purge` deletes it too. To withdraw
+This keeps your history; `safari-time uninstall --purge` deletes it too. To withdraw
 the Safari permission, turn it off under *System Settings → Privacy & Security
 → Automation → bash* (or *osascript*).

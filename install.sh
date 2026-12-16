@@ -38,14 +38,18 @@ while [ $# -gt 0 ]; do
     *) die "unknown option '$1' (see ./install.sh --help)" ;;
   esac
 done
-case "$INTERVAL" in ''|*[!0-9]*|0) die "--interval must be a whole number of seconds, 1 or more" ;; esac
-case "$IDLE_LIMIT" in ''|*[!0-9]*|0) die "--idle-limit must be a whole number of seconds, 1 or more" ;; esac
+# Same limits as tracker.sh; "08" means 8 (bash would read it as bad octal).
+whole() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; [ ${#1} -le 6 ] || return 1
+          local n=$((10#$1)); [ "$n" -ge "$2" ] && [ "$n" -le "$3" ] || return 1; echo "$n"; }
+INTERVAL=$(whole "$INTERVAL" 1 3600) || die "--interval must be a whole number of seconds from 1 to 3600"
+IDLE_LIMIT=$(whole "$IDLE_LIMIT" 10 86400) || die "--idle-limit must be a whole number of seconds from 10 to 86400"
+case "$COUNT_VIDEO" in 0|1) ;; *) COUNT_VIDEO=1 ;; esac
 
 # --- files --------------------------------------------------------------------
 mkdir -p "$DEST" "$HOME/Library/LaunchAgents"
 chmod 700 "$DEST"
-cp "$SRC/tracker.sh" "$SRC/safari-time" "$SRC/dashboard.template.html" "$DEST/"
-chmod 700 "$DEST/tracker.sh" "$DEST/safari-time"
+cp "$SRC/tracker.sh" "$SRC/safari-time" "$SRC/uninstall.sh" "$SRC/dashboard.template.html" "$DEST/"
+chmod 700 "$DEST/tracker.sh" "$DEST/safari-time" "$DEST/uninstall.sh"
 chmod 600 "$DEST/dashboard.template.html"
 for f in history.db history.db-wal history.db-shm tracker.log dashboard.html state; do
   [ -f "$DEST/$f" ] && chmod 600 "$DEST/$f"
@@ -58,6 +62,8 @@ IDLE_LIMIT=$IDLE_LIMIT     # seconds without keyboard/mouse input before time st
 COUNT_VIDEO=$COUNT_VIDEO       # 1 = keep counting while a video plays in Safari, 0 = don't
 CFG
 
+xml() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
+XDEST=$(xml "$DEST")
 cat > "$PLIST" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -65,15 +71,15 @@ cat > "$PLIST" <<PLIST
 <dict>
   <key>Label</key><string>$LABEL</string>
   <key>ProgramArguments</key>
-  <array><string>/bin/bash</string><string>$DEST/tracker.sh</string></array>
+  <array><string>/bin/bash</string><string>$XDEST/tracker.sh</string></array>
   <key>EnvironmentVariables</key>
-  <dict><key>SAFARI_TIME_HOME</key><string>$DEST</string></dict>
+  <dict><key>SAFARI_TIME_HOME</key><string>$XDEST</string></dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>30</integer>
   <key>ProcessType</key><string>Background</string>
-  <key>StandardOutPath</key><string>$DEST/tracker.log</string>
-  <key>StandardErrorPath</key><string>$DEST/tracker.log</string>
+  <key>StandardOutPath</key><string>$XDEST/tracker.log</string>
+  <key>StandardErrorPath</key><string>$XDEST/tracker.log</string>
 </dict>
 </plist>
 PLIST
@@ -87,13 +93,25 @@ if launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; then
     sleep 0.5
   done
 fi
-rm -f "$DEST/state"   # so the permission check below only sees the new run
+PREV_ACCESS=$(sed -n 's/^safari=//p' "$DEST/state" 2>/dev/null || true)
+rm -f "$DEST/state"   # so the checks below only see the new run
 ok=0
 for _ in 1 2 3 4 5; do
   if launchctl bootstrap "$DOMAIN" "$PLIST" 2>/dev/null; then ok=1; break; fi
   sleep 1
 done
 [ $ok -eq 1 ] || die "could not start the tracker (launchctl bootstrap failed). Try again in a few seconds."
+
+# Make sure it actually runs (its first check writes the state file).
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -f "$DEST/state" ] && break; sleep 0.5; done
+if [ ! -f "$DEST/state" ]; then
+  echo "${RED}✗${R} The tracker was started but isn't running properly. Last lines of $DEST/tracker.log:" >&2
+  tail -n 5 "$DEST/tracker.log" 2>/dev/null | sed 's/^/    /' >&2
+  exit 1
+fi
+if [ "$(sed -n 's/^config_ok=//p' "$DEST/state")" = "0" ]; then
+  echo "${RED}Note:${R} some settings in $CONFIG are invalid, so defaults are used. See $DEST/tracker.log"
+fi
 
 # --- put `safari-time` on the PATH -------------------------------------------
 linked=""
@@ -114,12 +132,18 @@ if [ -n "$linked" ]; then
   echo "${GRN}✓${R} Command installed: ${B}safari-time${R}"
   CMD="safari-time"
 else
-  echo "${DIM}  To type just 'safari-time', add this line to ~/.zshrc and open a new terminal:${R}"
+  case "${SHELL:-}" in */bash) RC="~/.bash_profile" ;; */fish) RC="~/.config/fish/config.fish" ;; *) RC="~/.zshrc" ;; esac
+  echo "${DIM}  To type just 'safari-time', add this line to $RC and open a new terminal:${R}"
   echo "    export PATH=\"\$HOME/.local/bin:\$PATH\""
   CMD="~/.local/bin/safari-time"
 fi
 
 # --- one-time macOS permission ------------------------------------------------
+if [ "$PREV_ACCESS" = "ok" ]; then
+  echo "${GRN}✓${R} Safari access was already allowed. Updated and recording."
+  echo "  Run ${B}$CMD status${R} any time to check."
+  exit 0
+fi
 echo
 echo "${B}Last step:${R} switch to Safari and open any web page."
 echo "macOS will ask whether ${B}\"bash\"${R} (or ${B}\"osascript\"${R}) may control ${B}\"Safari\"${R}. Click ${B}OK${R}/${B}Allow${R}."

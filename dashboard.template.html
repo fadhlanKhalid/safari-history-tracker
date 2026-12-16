@@ -83,12 +83,17 @@
   .spark span { flex: 1; background: var(--bar); border-radius: 2px 2px 0 0; min-height: 2px; max-width: 10px; cursor: pointer; }
   .spark span.zero { background: var(--grid); }
   .spark span:hover, .spark span:focus-visible { filter: brightness(1.15); outline: 2px solid var(--text); outline-offset: 1px; }
+  .datewrap { position: relative; display: inline-flex; }
+  .datewrap[data-empty] input { color: transparent; }
+  .datewrap[data-empty] input:focus { color: var(--text); }
+  .datewrap[data-empty]::before { content: "Pick a day"; position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--text-2); pointer-events: none; }
+  .datewrap[data-empty]:focus-within::before { content: none; }
   .daynav { display: inline-flex; align-items: center; gap: 4px; }
   .daynav button { font: inherit; font-size: 17px; line-height: 1; width: 30px; height: 34px; border: 1px solid var(--ring); background: var(--surface);
                    color: var(--text); border-radius: 8px; cursor: pointer; }
   .daynav button:hover:not(:disabled) { background: var(--hover); }
   .daynav button:disabled { opacity: 0.35; cursor: default; }
-  .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+  .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
   .grid2 .card { margin-bottom: 16px; }
 
   /* Time per site */
@@ -136,6 +141,7 @@
   .gl { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--grid); }
   .nowl { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--now); border-radius: 1px; z-index: 3; pointer-events: none; }
   .blk { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 2px; box-shadow: 0 0 0 1px var(--surface); }
+  .blk::before { content: ""; position: absolute; top: -5px; bottom: -5px; left: -3px; right: -3px; }   /* bigger hit area */
   .blk:hover, .blk:focus-visible { filter: brightness(1.12); outline: 2px solid var(--text); outline-offset: 1px; z-index: 2; }
   .tl-axis { display: grid; grid-template-columns: 96px minmax(0, 1fr) 62px; gap: 10px; margin-top: 4px; }
   .tl-ticks { position: relative; height: 16px; color: var(--text-2); font-size: 11px; font-variant-numeric: tabular-nums; }
@@ -226,7 +232,7 @@
     </div>
     <div class="daynav">
       <button id="prevDay" aria-label="Previous day" title="Previous day (←)">‹</button>
-      <input type="date" id="day" aria-label="Pick a day">
+      <span class="datewrap" data-empty><input type="date" id="day" aria-label="Pick a day"></span>
       <button id="nextDay" aria-label="Next day" title="Next day (→)">›</button>
     </div>
     <input type="search" id="q" placeholder="Search titles and URLs" aria-label="Search titles and URLs">
@@ -280,12 +286,22 @@ __REPORT_JSON__
   const LOADED_FROM = R.since || (ALL.length ? ALL[0].s : NOW);
   const OLDER_DATA = R.first && R.first < LOADED_FROM;
 
-  // Colors follow the site, decided once over all loaded data, so filters never repaint a site.
-  const totals = new Map();
-  ALL.forEach(v => totals.set(v.d, (totals.get(v.d) || 0) + (v.e - v.s)));
-  const ranked = [...totals.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]);
-  const COLOR = new Map(ranked.slice(0, 7).map((d, i) => [d, `var(--s${i + 1})`]));
+  // The 7 sites with the most time in the chosen dates get a color, in rank
+  // order. Focusing a site or searching never repaints anything; only changing
+  // the dates does, so the top sites in view always have their own color.
+  let ranked = [], COLOR = new Map();
+  function assignColors(a, b) {
+    const totals = new Map();
+    for (const v of ALL) {
+      if (v.e <= a || v.s >= b) continue;
+      totals.set(v.d, (totals.get(v.d) || 0) + Math.min(v.e, b) - Math.max(v.s, a));
+    }
+    ranked = [...totals.entries()].sort((x, y) => y[1] - x[1]).map(x => x[0]);
+    COLOR = new Map(ranked.slice(0, 7).map((d, i) => [d, `var(--s${i + 1})`]));
+  }
   const colorOf = d => COLOR.get(d) || "var(--other)";
+  const minOf = (vs, f) => { let m = Infinity; for (const v of vs) { const x = f(v); if (x < m) m = x; } return m; };
+  const maxOf = (vs, f) => { let m = -Infinity; for (const v of vs) { const x = f(v); if (x > m) m = x; } return m; };
 
   const state = { range: "today", day: null, site: null, q: "", limit: 50 };
   const $ = id => document.getElementById(id);
@@ -304,6 +320,7 @@ __REPORT_JSON__
   }
   const fmtTime = ts => new Date(ts * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const fmtHour = ts => new Date(ts * 1000).toLocaleTimeString([], { hour: "numeric" });
+  const fmtHourShort = ts => fmtHour(ts).replace(/\s*([AaPp])\.?\s*[Mm]\.?$/, (m, x) => x.toLowerCase());   // "6 PM" -> "6p"
   const fmtDay = ts => new Date(ts * 1000).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
   const fmtDayShort = ts => new Date(ts * 1000).toLocaleDateString([], { month: "numeric", day: "numeric" });
   const fmtDayLong = ts => new Date(ts * 1000).toLocaleDateString([], { weekday: "long", month: "long", day: "numeric", year: "numeric" });
@@ -355,7 +372,7 @@ __REPORT_JSON__
   function loadHash() {
     const p = new URLSearchParams(location.hash.slice(1));
     if (p.get("day") && /^\d{4}-\d{2}-\d{2}$/.test(p.get("day"))) state.day = p.get("day");
-    else if (["today", "yesterday", "7", "30", "all"].includes(p.get("range"))) state.range = p.get("range");
+    else if (["today", "yesterday", "7", "30", "all"].includes(p.get("range"))) { state.range = p.get("range"); state.day = null; }
     else return false;
     state.site = p.get("site") || null;
     state.q = p.get("q") || "";
@@ -376,11 +393,16 @@ __REPORT_JSON__
   const hideTip = () => { tip.style.display = "none"; };
   function hover(node, build) {
     if (!node.hasAttribute("tabindex")) node.tabIndex = 0;
-    node.addEventListener("pointermove", e => showTip(e, build));
+    node.classList.add("hv");
+    node.addEventListener("pointermove", e => { if (e.pointerType === "mouse") showTip(e, build); });
+    node.addEventListener("pointerdown", e => { if (e.pointerType !== "mouse") showTip(e, build); });   // tap to inspect
     node.addEventListener("focus", e => showTip(e, build));
-    node.addEventListener("pointerleave", hideTip);
+    node.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") hideTip(); });
     node.addEventListener("blur", hideTip);
   }
+  window.addEventListener("scroll", hideTip, { passive: true });
+  window.addEventListener("hashchange", () => { if (ALL.length && loadHash()) { state.limit = 50; render(); } });
+  document.addEventListener("pointerdown", e => { if (!e.target.closest || !e.target.closest(".hv")) hideTip(); });
   function tipKey(parent, color, text) {
     const row = el("div", "row"); const k = el("span", "key"); k.style.background = color;
     row.append(k, el("span", null, text)); parent.append(row);
@@ -389,28 +411,45 @@ __REPORT_JSON__
 
   // ---------- render ----------
   function render() {
+    const fk = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fk : null;
+    renderInner();
+    if (fk) {
+      const n = document.querySelector(`[data-fk="${CSS.escape(fk)}"]`);
+      if (n) { n.focus({ preventScroll: true }); hideTip(); }
+    }
+  }
+  function renderInner() {
     hideTip();
     saveHash();
+    const [a, b] = bounds();
+    assignColors(a, b);
     document.querySelectorAll("#ranges button").forEach(b => b.setAttribute("aria-pressed", String(!state.day && b.dataset.r === state.range)));
     $("day").value = state.day || "";
+    $("day").parentNode.toggleAttribute("data-empty", !state.day);
     const bd = baseDay();
     $("prevDay").disabled = !!ALL.length && addDays(bd, -1) < startOfDay(ALL[0].s);
     $("nextDay").disabled = addDays(bd, 1) > TODAY;
-    if ($("q").value !== state.q) $("q").value = state.q;
+    if ($("q").value !== state.q && document.activeElement !== $("q")) $("q").value = state.q;
     $("chip").classList.toggle("on", !!state.site);
     $("chipText").textContent = state.site || "";
     $("chipDot").style.background = state.site ? colorOf(state.site) : "";
 
-    const [a, b] = bounds();
     const days = dayCount(a, b);
     $("sub").textContent = days === 1 ? fmtDayLong(a) : `${fmtDay(a)} – ${fmtDay(addDays(b, -1))}`;
 
-    const notice = $("notice");
+    const notice = $("notice"), notes = [];
+    if (R.generated && startOfDay(R.generated) < TODAY) {
+      const p = el("div"); p.append(document.createTextNode(`This is a snapshot from ${fmtDayLong(R.generated)}; later browsing isn't in it. For current numbers, run `),
+        el("code", null, "safari-time report"), document.createTextNode("."));
+      notes.push(p);
+    }
     if (OLDER_DATA && a < LOADED_FROM) {
-      notice.replaceChildren(document.createTextNode(`This report only includes visits since ${fmtDayLong(LOADED_FROM)}. For older history, run `),
+      const p = el("div"); p.append(document.createTextNode(`This report only includes visits since ${fmtDayLong(LOADED_FROM)}. For older history, run `),
         el("code", null, "safari-time report all"), document.createTextNode("."));
-      notice.classList.add("on");
-    } else notice.classList.remove("on");
+      notes.push(p);
+    }
+    notice.replaceChildren(...notes);
+    notice.classList.toggle("on", notes.length > 0);
 
     const vs = select(a, b, true);
     const allSites = select(a, b, false);
@@ -526,20 +565,20 @@ __REPORT_JSON__
       }
     }
     const active = new Set(vs.map(v => startOfDay(v.s))).size;
-    const span = vs.length ? `${fmtTime(Math.min(...vs.map(v => v.s)))} – ${fmtTime(Math.max(...vs.map(v => v.e)))}` : "";
+    const span = days === 1 && vs.length ? `${fmtTime(minOf(vs, v => v.s))} – ${fmtTime(maxOf(vs, v => v.e))}` : "";
 
     let spark = null;
     if (days > 1) {
       spark = el("div", "spark");
       spark.setAttribute("role", "group");
       spark.setAttribute("aria-label", "Time per day. Use arrow keys; Enter opens a day.");
-      const per = dailyTotals(vs, a, b), max = Math.max(...per.map(x => x[1]), 1);
+      const per = dailyTotals(vs, a, b), max = Math.max(1, maxOf(per, x => x[1]));
       const color = state.site ? colorOf(state.site) : "var(--bar)";
       const bars = per.map(([ds, t]) => {
         const s = el("span", t ? "" : "zero");
         s.style.height = Math.max(2, 40 * t / max) + "px";
         if (t) s.style.background = color;
-        s.dataset.act = "1";
+        s.dataset.act = "1"; s.dataset.fk = "sp:" + ds;
         s.setAttribute("aria-label", `${fmtDay(ds)}: ${dur(t)}`);
         hover(s, tp => { tp.append(el("b", null, dur(t)), el("div", "muted", fmtDay(ds)), el("div", "muted", "Click to open this day")); });
         s.addEventListener("click", () => { state.day = isoDay(ds); state.limit = 50; render(); });
@@ -565,7 +604,7 @@ __REPORT_JSON__
     const sites = bySite(vs), top = sites[0];
     const longest = vs.reduce((m, v) => (!m || v.e - v.s > m.e - m.s ? v : m), null);
     tile("Time in Safari", dur(total), delta || (days === 1 ? plural(vs.length, "page visit") : ""),
-         days > 1 ? `${dur(total / Math.max(1, active))} per active day` : `Between ${span}`, spark);
+         days > 1 ? `${dur(total / Math.max(1, active))} per active day` : span, spark);
     tile("Sites", String(sites.length), plural(vs.length, "page visit"),
          days > 1 ? `${Math.round(vs.length / Math.max(1, active))} visits per active day` : (top ? `Most visited: ${sites.slice().sort((x, y) => y[1].n - x[1].n)[0][0]}` : ""));
     tile("Most time on", top ? top[0] : "—", top ? `${dur(top[1].t)} · ${pct(top[1].t, total)} of your time` : "", top ? plural(top[1].n, "visit") : "");
@@ -583,6 +622,7 @@ __REPORT_JSON__
     if (state.site && !shown.some(r => r[0] === state.site)) shown = shown.concat(rows.filter(r => r[0] === state.site));
     box.replaceChildren(...shown.map(([d, x]) => {
       const row = el("div", "site" + (state.site === d ? " sel" : ""));
+      row.dataset.fk = "site:" + d;
       const tr = el("div"), f = el("div", "fill"); f.style.width = (100 * x.t / max) + "%"; f.style.background = colorOf(d); tr.append(f);
       row.append(el("div", "name", d), tr, el("div", "t", dur(x.t)), el("div", "p", pct(x.t, total)));
       row.setAttribute("role", "button");
@@ -627,6 +667,7 @@ __REPORT_JSON__
     if (leg.length + (hasOther ? 1 : 0) > 1) {
       leg.forEach(([d, c]) => {
         const btn = el("button"); const i = el("i"); i.style.background = c; btn.append(i, el("span", null, d));
+        btn.dataset.fk = "leg:" + d;
         btn.setAttribute("aria-pressed", String(state.site === d));
         btn.title = state.site === d ? "Show all sites (Esc)" : `Focus on ${d}`;
         btn.addEventListener("click", () => setSite(d));
@@ -667,16 +708,17 @@ __REPORT_JSON__
     if (single && byDay.get(rows[0]).length) {
       const ds = rows[0], list = byDay.get(ds);
       const hourOf = t => (t - ds) / 3600;   // close enough for choosing a window
-      let lo = Math.floor(Math.min(...list.map(v => hourOf(v.s))));
-      let hi = Math.ceil(Math.max(...list.map(v => hourOf(v.e)), ds === TODAY ? hourOf(NOW) : 0));
+      let lo = Math.floor(minOf(list, v => hourOf(v.s)));
+      let hi = Math.ceil(Math.max(maxOf(list, v => hourOf(v.e)), ds === TODAY ? hourOf(NOW) : 0));
       lo = Math.max(0, lo - 1); hi = Math.min(24, hi + 1);
       if (hi - lo < 6) { const c = (lo + hi) / 2; lo = Math.max(0, Math.min(18, Math.floor(c - 3))); hi = lo + 6; }
-      h0 = lo; h1 = hi;
+      const st = hi - lo <= 8 ? 1 : hi - lo <= 14 ? 2 : 3;   // tick step; align the window to it
+      h0 = Math.floor(lo / st) * st; h1 = Math.min(24, Math.ceil(hi / st) * st);
     }
     const zoomed = h1 - h0 < 24;
     const step = h1 - h0 <= 8 ? 1 : h1 - h0 <= 14 ? 2 : 3;
     $("tlHint").textContent = hidden ? `Latest ${MAX_ROWS} active days · pick a day to see older ones`
-      : zoomed ? `Zoomed to ${fmtHour(atHour(rows[0], h0))} – ${fmtHour(h1 === 24 ? addDays(rows[0], 1) : atHour(rows[0], h1))}`
+      : zoomed ? `Zoomed to ${h0 === 0 ? "midnight" : fmtHour(atHour(rows[0], h0))} – ${h1 === 24 ? "midnight" : fmtHour(atHour(rows[0], h1))}`
       : (dayStarts.length > 7 && rows.length < dayStarts.length ? "Days without browsing are hidden" : "");
 
     const n = narrow();
@@ -726,7 +768,7 @@ __REPORT_JSON__
     hs.forEach((h, i) => {
       const ts = at(ref, h);
       const minor = i > 0 && i < hs.length - 1 && (zoomed ? (n && i % 2 === 1) : h % 6 !== 0);
-      const s = el("span", minor ? "minor" : "", fmtHour(ts));
+      const s = el("span", minor ? "minor" : "", n ? fmtHourShort(ts) : fmtHour(ts));
       s.style.left = (100 * (ts - ws) / len) + "%"; ticks.append(s);
     });
     axis.append(el("div"), ticks, el("div"));
@@ -846,8 +888,8 @@ __REPORT_JSON__
     if (state.site) setSite(state.site);
     else if (state.q) { state.q = ""; render(); }
   });
-  let rTimer;
-  window.addEventListener("resize", () => { clearTimeout(rTimer); rTimer = setTimeout(() => { if (ALL.length) render(); }, 150); });
+  // Layout changes only at these widths; re-render just then (not on every resize).
+  ["(max-width: 560px)", "(max-width: 700px)"].forEach(q => window.matchMedia(q).addEventListener("change", () => { if (ALL.length) render(); }));
 
   $("meta").textContent = R.generated ? `Snapshot from ${new Date(R.generated * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} · run safari-time report to refresh` : "";
   const firstDay = ALL.length ? isoDay(ALL[0].s) : isoDay(NOW);

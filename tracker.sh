@@ -8,6 +8,9 @@
 #
 # Uses only tools that ship with macOS: bash 3.2, osascript, sqlite3,
 # lsappinfo, ioreg and pmset. Runs as a LaunchAgent (see install.sh).
+#
+# Note for editors: macOS runs this with bash 3.2. Never put a heredoc inside
+# $( ... ) there: bash 3.2 misreads quotes inside it.
 
 set -u
 umask 077
@@ -33,16 +36,22 @@ chmod 700 "$DATA_DIR"
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*"; }
 
 # A hand-edited config must not crash or busy-loop the tracker.
+# Prints the value as a plain decimal (so "08" is 8, not an octal error).
 CONFIG_OK=1
-is_count() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; [ "$1" -ge "$2" ] 2>/dev/null; }
-if ! is_count "$INTERVAL" 1 || [ "$INTERVAL" -gt 3600 ]; then
-  log "WARNING: INTERVAL='$INTERVAL' in $CONFIG is not a number of seconds (1-3600); using 5"; INTERVAL=5; CONFIG_OK=0
-fi
-if ! is_count "$IDLE_LIMIT" 1; then
-  log "WARNING: IDLE_LIMIT='$IDLE_LIMIT' in $CONFIG is not a number of seconds; using 120"; IDLE_LIMIT=120; CONFIG_OK=0
-fi
+whole() {  # value min max
+  case "$1" in ''|*[!0-9]*) return 1 ;; esac
+  [ ${#1} -le 6 ] || return 1
+  local n=$((10#$1))
+  [ "$n" -ge "$2" ] && [ "$n" -le "$3" ] || return 1
+  echo "$n"
+}
+if v=$(whole "$INTERVAL" 1 3600); then INTERVAL=$v
+else log "WARNING: INTERVAL='$INTERVAL' in $CONFIG must be 1-3600 seconds; using 5"; INTERVAL=5; CONFIG_OK=0; fi
+if v=$(whole "$IDLE_LIMIT" 10 86400); then IDLE_LIMIT=$v
+else log "WARNING: IDLE_LIMIT='$IDLE_LIMIT' in $CONFIG must be 10-86400 seconds; using 120"; IDLE_LIMIT=120; CONFIG_OK=0; fi
 case "$COUNT_VIDEO" in 0|1) ;; *) log "WARNING: COUNT_VIDEO='$COUNT_VIDEO' in $CONFIG must be 0 or 1; using 1"; COUNT_VIDEO=1; CONFIG_OK=0 ;; esac
 GAP=$((INTERVAL * 3))   # a longer silence (sleep, lock) ends a visit
+FLUSH_EVERY=30          # seconds between database writes while on one page
 
 db() { sqlite3 -cmd ".timeout 3000" "$DB" "$@"; }
 
@@ -86,24 +95,16 @@ safari_playing_video() {
 IDLE=0
 user_is_present() {
   IDLE=$(idle_seconds)
-  [ -z "$IDLE" ] && IDLE=0
+  case "$IDLE" in ''|*[!0-9]*) IDLE=0 ;; esac
   screen_locked && return 1
   [ "$IDLE" -lt "$IDLE_LIMIT" ] && return 0
   [ "$COUNT_VIDEO" = "1" ] && safari_playing_video && return 0
   return 1
 }
 
-SAFARI_ACCESS="unknown"   # ok | denied | error | unknown
-ERRFILE="$DATA_DIR/.osascript.err"
-
-# Sets TAB to "URL<TAB>title" of the tab in front, or to nothing.
-# (Not run in a subshell, so SAFARI_ACCESS updates stick.)
-TAB=""
-safari_tab() {
-  local out rc
-  TAB=""
-  out=$(osascript 2>"$ERRFILE" <<'APPLESCRIPT'
--- "is running" never launches Safari, so a quit between checks can't reopen it.
+# The AppleScript lives in a variable, not a heredoc inside $( ), for bash 3.2.
+# "is running" never launches Safari, so a quit between checks can't reopen it.
+read -r -d '' FRONT_TAB_SCRIPT <<'APPLESCRIPT'
 if application "Safari" is not running then return ""
 tell application "Safari"
   if (count of documents) is 0 then return ""
@@ -115,10 +116,19 @@ tell application "Safari"
   return u & (character id 9) & t
 end tell
 APPLESCRIPT
-)
+
+SAFARI_ACCESS="unknown"   # ok | denied | error | unknown
+ERRFILE="$DATA_DIR/.osascript.err"
+
+# Sets TAB to "URL<TAB>title" of the tab in front, or to nothing.
+# (Not run in a subshell, so SAFARI_ACCESS updates stick.)
+TAB=""
+safari_tab() {
+  local out rc err new
+  TAB=""
+  out=$(osascript -e "$FRONT_TAB_SCRIPT" 2>"$ERRFILE")
   rc=$?
   if [ $rc -ne 0 ]; then
-    local err new
     err=$(cat "$ERRFILE" 2>/dev/null)
     case "$err" in
       *-1743*|*"Not authorized"*|*"not allowed"*) new="denied" ;;
@@ -151,19 +161,37 @@ domain_of() {
   printf '%s' "${h#www.}"
 }
 
+# The state file feeds `safari-time status`. Written when something changes and
+# at least once a minute, not every tick, to keep disk writes low.
+last_state=""
+last_state_ts=0
 write_state() {
-  printf 'tick=%s\nsafari=%s\ninterval=%s\nidle_limit=%s\ncount_video=%s\nconfig_ok=%s\npid=%s\n' \
-    "$1" "$SAFARI_ACCESS" "$INTERVAL" "$IDLE_LIMIT" "$COUNT_VIDEO" "$CONFIG_OK" "$$" > "$STATE.tmp" && mv -f "$STATE.tmp" "$STATE"
+  local s="safari=$SAFARI_ACCESS interval=$INTERVAL idle=$IDLE_LIMIT video=$COUNT_VIDEO ok=$CONFIG_OK"
+  if [ "$s" = "$last_state" ] && [ $(($1 - last_state_ts)) -lt 60 ]; then return; fi
+  printf 'tick=%s\nsafari=%s\ninterval=%s\nidle_limit=%s\ncount_video=%s\nconfig_ok=%s\npid=%s\nstarted=%s\n' \
+    "$1" "$SAFARI_ACCESS" "$INTERVAL" "$IDLE_LIMIT" "$COUNT_VIDEO" "$CONFIG_OK" "$$" "$STARTED" > "$STATE.tmp" &&
+    mv -f "$STATE.tmp" "$STATE"
+  last_state="$s"
+  last_state_ts=$1
 }
 
+STARTED=$(date +%s)
 log "tracker started (every ${INTERVAL}s, idle limit ${IDLE_LIMIT}s, count video: ${COUNT_VIDEO})"
 
-OWN_REPORT="file://$DATA_DIR/"
-OWN_REPORT_ENC="file://$(printf '%s' "$DATA_DIR" | sed 's/ /%20/g')/"
-
-last_id=""
+last_id=""       # visit being extended
 last_url=""
+last_title=""
+last_end=0       # end time kept in memory, written every FLUSH_EVERY seconds
+last_flush=0
 last_ts=0
+
+flush() {  # write the current visit's end (and title) to the database
+  [ -n "$last_id" ] || return
+  db "UPDATE visits SET end_ts=MAX(start_ts, $1), title='$(q "$last_title")' WHERE id=$last_id;"
+  last_flush=$2
+}
+
+trap 'flush "$last_end" "$(date +%s)"; log "tracker stopped"; exit 0' TERM INT HUP
 
 while true; do
   now=$(date +%s)
@@ -177,56 +205,56 @@ while true; do
     if user_is_present; then
       present=1
       safari_tab
-      tab="$TAB"
-      url="${tab%%	*}"
-      if [ "$url" != "$tab" ]; then title="${tab#*	}"; fi
+      url="${TAB%%	*}"
+      if [ "$url" != "$TAB" ]; then title="${TAB#*	}"; fi
       case "$url" in
-        "$OWN_REPORT"*|"$OWN_REPORT_ENC"*) url="" ;;   # our own dashboard
-        http://*|https://*|file://*) ;;
+        http://*|https://*) ;;
+        file://*)
+          # our own dashboard is not browsing
+          case "$url" in */dashboard.html*) [ "$title" = "Safari time" ] && url="" ;; esac ;;
         *) url="" ;;   # start page, blank tabs, settings, etc.
       esac
     fi
   fi
 
-  # A switch (to another page, another app) happened at some point since the
-  # last check; the midpoint is the best estimate of when.
+  # A switch (to another page or app) happened some time since the last
+  # check; the midpoint is the best estimate of when.
+  steady=0
+  if [ "$last_ts" -gt 0 ] && [ "$now" -ge "$last_ts" ] && [ $((now - last_ts)) -le $GAP ]; then steady=1; fi
   mid=$now
-  if [ "$last_ts" -gt 0 ] && [ "$now" -ge "$last_ts" ] && [ $((now - last_ts)) -le $GAP ]; then
-    mid=$(( (last_ts + now) / 2 ))
-  fi
+  [ $steady -eq 1 ] && mid=$(( (last_ts + now) / 2 ))
 
-  sql=""
-  continuous=0
-  if [ -n "$last_id" ] && [ "$now" -ge "$last_ts" ] && [ $((now - last_ts)) -le $GAP ]; then
-    continuous=1
-    if [ -n "$url" ] && [ "$url" = "$last_url" ]; then
-      end=$now                 # still on the same page
-    elif [ $front -eq 1 ] && [ $present -eq 0 ] && [ "$IDLE" -gt 0 ]; then
-      end=$((now - IDLE))      # went idle: it ended at the last input
-    else
-      end=$mid                 # switched page or app
-    fi
-    sql="UPDATE visits SET end_ts=MAX(start_ts, $end) WHERE id=$last_id;"
-  fi
-
-  if [ -z "$url" ]; then
-    [ -n "$sql" ] && db "$sql"
-    last_id=""
-    last_url=""
-  elif [ $continuous -eq 1 ] && [ "$url" = "$last_url" ]; then
-    db "$sql UPDATE visits SET title='$(q "$title")' WHERE id=$last_id AND title IS NOT '$(q "$title")';"
+  if [ -n "$last_id" ] && [ $steady -eq 1 ] && [ -n "$url" ] && [ "$url" = "$last_url" ]; then
+    # Still on the same page.
+    last_end=$now
+    [ -n "$title" ] && last_title="$title"
+    [ $((now - last_flush)) -ge $FLUSH_EVERY ] && flush "$last_end" "$now"
   else
-    new_id=$(db "$sql INSERT INTO visits(start_ts,end_ts,domain,url,title) VALUES($mid,$now,'$(q "$(domain_of "$url")")','$(q "$url")','$(q "$title")'); SELECT last_insert_rowid();")
-    if [ -n "$new_id" ]; then
-      last_id="$new_id"
-      last_url="$url"
-    else
+    # The previous visit (if any) is over.
+    if [ -n "$last_id" ]; then
+      if [ $steady -eq 0 ]; then
+        end=$last_end                  # slept or the clock jumped: it ended at the last check
+      elif [ $front -eq 1 ] && [ $present -eq 0 ] && [ "$IDLE" -gt 0 ]; then
+        end=$((now - IDLE))            # went idle: it ended at the last input
+      else
+        end=$mid                       # switched page or app
+      fi
+      flush "$end" "$now"
       last_id=""
       last_url=""
+    fi
+    if [ -n "$url" ]; then
+      start=$mid
+      [ $steady -eq 0 ] && start=$now
+      new_id=$(db "INSERT INTO visits(start_ts,end_ts,domain,url,title) VALUES($start,$now,'$(q "$(domain_of "$url")")','$(q "$url")','$(q "$title")'); SELECT last_insert_rowid();")
+      if [ -n "$new_id" ]; then
+        last_id="$new_id"; last_url="$url"; last_title="$title"; last_end=$now; last_flush=$now
+      fi
     fi
   fi
 
   last_ts=$now
   write_state "$now"
-  sleep "$INTERVAL"
+  sleep "$INTERVAL" &
+  wait $!   # (so a stop signal is handled right away)
 done

@@ -2,13 +2,15 @@
 # safari-time - see how long you spend on each website in Safari.
 #
 # Usage:
-#   safari-time report [DAYS|all]  open the dashboard (default: last 90 days)
-#   safari-time today              time per site today
-#   safari-time week               time per site over the last 7 days
+#   safari-time                    today's summary
+#   safari-time report [DAYS|all]  open the dashboard (default: last 90 days; --no-open to just write it)
+#   safari-time today | week       time per site today / over the last 7 days
 #   safari-time log [N]            the last N visits with start and end times (default 30)
 #   safari-time export [FILE]      all visits as CSV (default: print to the terminal)
 #   safari-time status             is it running and recording?
-#   safari-time restart            restart the tracker (after editing the config)
+#   safari-time config [--edit]    show the settings, or edit them and restart
+#   safari-time restart            restart the tracker
+#   safari-time uninstall          stop and remove the tracker (keeps your history)
 #   safari-time help               this help
 
 set -u
@@ -30,7 +32,7 @@ LABEL="com.safari-time.tracker"
 if [ -t 1 ]; then B=$'\033[1m'; DIM=$'\033[2m'; GRN=$'\033[32m'; RED=$'\033[31m'; YEL=$'\033[33m'; R=$'\033[0m'
 else B=""; DIM=""; GRN=""; RED=""; YEL=""; R=""; fi
 
-usage() { sed -n '4,12p' "$SELF" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '4,14p' "$SELF" | sed 's/^# \{0,1\}//'; }
 die() { echo "${RED}safari-time:${R} $*" >&2; exit 1; }
 db() { sqlite3 -cmd ".timeout 3000" "$DB" "$@"; }
 
@@ -66,7 +68,9 @@ per_site() {  # since label
   if [ "$total" -eq 0 ]; then
     local last
     last=$(db "SELECT datetime(end_ts,'unixepoch','localtime') || ' on ' || domain FROM visits ORDER BY end_ts DESC LIMIT 1;")
-    if [ -n "$last" ]; then echo "Nothing in this period. Last visit: $last"
+    if [ "$(db "SELECT COUNT(*) FROM visits WHERE end_ts >= $since;")" != "0" ]; then
+      echo "Recording has started; the first times show up within 30 seconds."
+    elif [ -n "$last" ]; then echo "Nothing in this period. Last visit: $last"
     else echo "Nothing recorded yet. Run 'safari-time status' if you expected something."; fi
     return
   fi
@@ -86,8 +90,15 @@ tracker_pid() {  # pid if the LaunchAgent is actually running
 
 state_get() { [ -f "$STATE" ] && sed -n "s/^$1=//p" "$STATE"; }
 
-cmd="${1:-report}"
+cmd="${1:-}"
 [ $# -gt 0 ] && shift
+if [ -z "$cmd" ]; then
+  need_db
+  per_site "$(days_ago_midnight 0)" "Today"
+  echo
+  echo "${DIM}More: safari-time report (dashboard) · safari-time help${R}"
+  exit 0
+fi
 
 case "$cmd" in
   today)
@@ -104,13 +115,15 @@ case "$cmd" in
     need_db
     n=$(number_arg "${1:-}" 30 "N") || exit 1
     if [ "$(db "SELECT COUNT(*) FROM visits;")" = "0" ]; then echo "No visits recorded yet."; exit 0; fi
+    cols=$(tput cols 2>/dev/null || echo 100); case "$cols" in ''|*[!0-9]*) cols=100 ;; esac
+    tw=$((cols - 62)); [ $tw -lt 20 ] && tw=20
     db -column -header "
       SELECT datetime(start_ts,'unixepoch','localtime') AS start,
              time(end_ts,'unixepoch','localtime') AS \"end\",
              CASE WHEN end_ts-start_ts >= 3600 THEN printf('%dh %02dm', (end_ts-start_ts)/3600, (end_ts-start_ts)%3600/60)
                   WHEN end_ts-start_ts >= 60 THEN printf('%dm %02ds', (end_ts-start_ts)/60, (end_ts-start_ts)%60)
                   ELSE printf('%ds', end_ts-start_ts) END AS duration,
-             domain AS site, substr(title, 1, 60) AS page
+             domain AS site, substr(title, 1, $tw) AS page
       FROM visits ORDER BY start_ts DESC LIMIT $n;"
     ;;
 
@@ -132,7 +145,10 @@ case "$cmd" in
 
   report)
     need_db
-    arg="${1:-90}"
+    open_it=1; arg=90
+    for a in "$@"; do
+      case "$a" in --no-open|--print) open_it=0 ;; *) arg="$a" ;; esac
+    done
     if [ "$arg" = "all" ]; then since=0
     else days=$(number_arg "$arg" 90 "DAYS") || exit 1; since=$(days_ago_midnight $((days - 1))); fi
     [ -s "$TEMPLATE" ] && [ -r "$TEMPLATE" ] || die "dashboard template missing or empty ($TEMPLATE). Re-run ./install.sh"
@@ -152,7 +168,7 @@ case "$cmd" in
       $0 == "__REPORT_JSON__" { while ((getline line < f) > 0) print line; next }
       { print }' "$TEMPLATE" > "$out.tmp" && mv -f "$out.tmp" "$out" || die "could not write $out"
     echo "Dashboard: $out"
-    if command -v open >/dev/null; then open "$out"; fi
+    if [ $open_it -eq 1 ] && command -v open >/dev/null; then open "$out"; fi
     ;;
 
   status)
@@ -171,11 +187,16 @@ case "$cmd" in
     if [ "$(state_get config_ok)" = "0" ]; then
       echo "${YEL}●${R} Some settings in $DATA_DIR/config are invalid, so defaults are used; see $LOGFILE"
     fi
-    if [ -n "$tick" ]; then
+    if [ -n "$tick" ] && [ -n "$pid" ]; then
       age=$((now - tick))
-      if [ $age -gt 60 ] && [ -n "$pid" ]; then
-        echo "${YEL}●${R} Last check was $(fmt_dur $age) ago (the Mac may have been asleep)"
+      if [ "$(state_get pid)" != "$pid" ] && [ $age -gt 10 ]; then
+        echo "${RED}●${R} The tracker keeps restarting without getting to work. Last lines of $LOGFILE:"
+        tail -n 3 "$LOGFILE" 2>/dev/null | sed 's/^/    /'
+      elif [ $age -gt 120 ]; then
+        echo "${YEL}●${R} Last check was $(fmt_dur $age) ago (normal if the Mac was asleep; otherwise run: safari-time restart)"
       fi
+    elif [ -z "$tick" ] && [ -n "$pid" ]; then
+      echo "${YEL}●${R} Started, but hasn't completed a check yet. If this persists, see $LOGFILE"
     fi
     case "$access" in
       ok)      echo "${GRN}●${R} Allowed to read Safari's tabs" ;;
@@ -195,6 +216,31 @@ case "$cmd" in
     if [ -n "$tick" ] && [ $installed -eq 1 ]; then
       echo "  ${DIM}Checks every $(state_get interval)s; stops counting after $(state_get idle_limit)s idle. Settings: $DATA_DIR/config${R}"
     fi
+    ;;
+
+  config)
+    CONF="$DATA_DIR/config"
+    if [ "${1:-}" = "--edit" ]; then
+      [ -f "$CONF" ] || die "no config yet. Run ./install.sh first."
+      ${EDITOR:-nano} "$CONF" || die "editor exited with an error; nothing restarted"
+      launchctl kickstart -k "gui/$(id -u)/$LABEL" 2>/dev/null && echo "Saved. Tracker restarted with the new settings."
+      sleep 1
+      [ "$(state_get config_ok)" = "0" ] && echo "${YEL}Some values are invalid; defaults are used for those. See: safari-time status${R}"
+      exit 0
+    fi
+    if [ -f "$CONF" ]; then
+      echo "${B}Settings${R} ${DIM}($CONF)${R}"
+      grep -v '^#' "$CONF" | sed 's/^/  /'
+      echo
+      echo "${DIM}Change with: safari-time config --edit   or   ./install.sh --interval N --idle-limit N [--no-video]${R}"
+    else
+      echo "No config yet; the defaults are used (check every 5s, idle limit 120s, video counts)."
+    fi
+    ;;
+
+  uninstall)
+    [ -x "$SELF_DIR/uninstall.sh" ] || die "uninstall.sh not found next to $SELF. Run it from the project folder."
+    exec "$SELF_DIR/uninstall.sh" "$@"
     ;;
 
   restart)
