@@ -49,6 +49,6 @@ if [ $PURGE -eq 1 ]; then
     echo "Tracker removed, and all recorded history deleted. Other files in $DEST were left alone."
   fi
 else
-  echo "Tracker removed. Your history is kept in $DEST (to delete it too: rm -f "$DEST"/history.db*)."
+  echo "Tracker removed. Your history is kept in $DEST (to delete it too: rm -f \"$DEST\"/history.db*)."
 fi
 echo "To also withdraw the Safari permission: System Settings > Privacy & Security > Automation > bash (or osascript) > turn off Safari."

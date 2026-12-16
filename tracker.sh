@@ -25,7 +25,7 @@ log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*"; }
 # The config is parsed, never run as code: a hand-edited line such as
 # "INTERVAL = 10" or a typo must neither kill nor silently confuse the tracker.
 read_config() {  # file
-  local raw line val n=0
+  local raw line val key n=0
   [ -f "$1" ] || return 0
   while IFS= read -r raw || [ -n "$raw" ]; do
     n=$((n + 1))
@@ -34,10 +34,12 @@ read_config() {  # file
     [ -z "$line" ] && continue
     val="${line#*=}"
     val="${val#[\"\']}"; val="${val%[\"\']}"
-    case "$line" in
-      INTERVAL=*)    INTERVAL=$val ;;
-      IDLE_LIMIT=*)  IDLE_LIMIT=$val ;;
-      COUNT_VIDEO=*) COUNT_VIDEO=$val ;;
+    key=$(printf '%s' "${line%%=*}" | tr '[:lower:]' '[:upper:]')   # "interval=5" works too
+    case "$line" in *=*) ;; *) key="" ;; esac
+    case "$key" in
+      INTERVAL)    INTERVAL=$val ;;
+      IDLE_LIMIT)  IDLE_LIMIT=$val ;;
+      COUNT_VIDEO) COUNT_VIDEO=$val ;;
       *) CONFIG_BAD="$CONFIG_BAD${CONFIG_BAD:+; }line $n: $raw" ;;
     esac
   done < "$1"
@@ -80,6 +82,7 @@ case "$COUNT_VIDEO" in 0|1) ;; *) config_problem "COUNT_VIDEO='$COUNT_VIDEO' mus
 if [ -n "$CONFIG_ERRS" ]; then printf '%s' "$CONFIG_ERRS" > "$DATA_DIR/config-errors"
 else rm -f "$DATA_DIR/config-errors"; fi
 GAP=$((INTERVAL * 3))   # a longer silence (sleep, lock) ends a visit
+[ $GAP -lt 15 ] && GAP=15   # (but a slow check at a short interval must not split a visit)
 FLUSH_EVERY=15          # seconds between database writes while on one page
 
 db() { sqlite3 -cmd ".timeout 3000" "$DB" "$@"; }

@@ -251,7 +251,7 @@
 </div>
 
 <div id="app">
-  <div class="filters">
+  <div class="filters" id="filters">
     <div class="seg" id="ranges" role="group" aria-label="Date range">
       <button data-r="today">Today</button>
       <button data-r="yesterday">Yesterday</button>
@@ -265,6 +265,7 @@
       <button id="nextDay" aria-label="Next day" title="Next day (→)">›</button>
     </div>
     <input type="search" id="q" placeholder="Search titles and URLs" aria-label="Search titles and URLs">
+    <span class="chip" id="qchip"><span id="qchipText"></span><button id="qchipX" aria-label="Clear search" title="Clear search">×</button></span>
     <span class="chip" id="chip"><i id="chipDot"></i><span id="chipText"></span><button id="chipX" aria-label="Show all sites" title="Show all sites (Esc)">×</button></span>
   </div>
   <div class="notice" id="notice"></div>
@@ -354,6 +355,7 @@ __REPORT_JSON__
   // The 8th color goes to the focused site if it has none, else to the
   // biggest uncolored site in the chosen dates, so a day's #2 is never grey.
   let spare = null;
+  let clampNote = "";   // shown once, after the date picker adjusted a typed date
   const colorOf = d => COLOR.get(d) || (d === spare ? "var(--s8)" : "var(--other)");
 
   const state = { range: "today", day: null, site: null, q: "", limit: 50 };
@@ -400,7 +402,7 @@ __REPORT_JSON__
       case "yesterday": return [addDays(TODAY, -1), TODAY];
       case "7": return [addDays(TODAY, -6), addDays(TODAY, 1)];
       case "30": return [addDays(TODAY, -29), addDays(TODAY, 1)];
-      default: return [ALL.length ? FIRST_DAY : TODAY, addDays(TODAY, 1)];
+      default: return [ALL.length ? Math.min(FIRST_DAY, addDays(TODAY, -29)) : TODAY, addDays(TODAY, 1)];   // never shorter than "30 days"
     }
   }
   const dayCount = (a, b) => Math.round((b - a) / 86400);
@@ -508,6 +510,8 @@ __REPORT_JSON__
     $("prevDay").disabled = !!ALL.length && addDays(bd, -1) < FIRST_DAY;
     $("nextDay").disabled = addDays(bd, 1) > TODAY;
     if ($("q").value !== state.q && document.activeElement !== $("q")) $("q").value = state.q;
+    $("qchip").classList.toggle("on", !!state.q);
+    $("qchipText").textContent = state.q ? `Only pages matching “${state.q}”` : "";
     $("chip").classList.toggle("on", !!state.site);
     $("chipText").textContent = state.site || "";
     $("chipDot").style.background = state.site ? colorOf(state.site) : "";
@@ -530,6 +534,7 @@ __REPORT_JSON__
         el("code", null, "safari-time report all"), document.createTextNode("."));
       notes.push(p);
     }
+    if (clampNote) { notes.push(el("div", null, clampNote)); clampNote = ""; }
     notice.replaceChildren(...notes);
     notice.classList.toggle("on", notes.length > 0);
 
@@ -726,7 +731,7 @@ __REPORT_JSON__
 
     const sites = bySite(vs), top = sites[0];
     const longest = vs.reduce((m, v) => (!m || v.e - v.s > m.e - m.s ? v : m), null);
-    tile("Time in Safari", dur(total), delta || (days === 1 ? plural(vs.length, "page visit") : ""),
+    tile(state.q ? "Time on matching pages" : "Time in Safari", dur(total), delta || (days === 1 ? plural(vs.length, "page visit") : ""),
          days > 1 ? `${dur(total / Math.max(1, active))} per active day` : span, spark);
     tile("Sites", String(sites.length), plural(vs.length, "page visit"),
          days > 1 ? `${num(Math.round(vs.length / Math.max(1, active)))} visits per active day` : busiestHour(vs));
@@ -751,7 +756,11 @@ __REPORT_JSON__
       row.setAttribute("role", "button");
       row.setAttribute("aria-pressed", String(state.site === d));
       row.setAttribute("aria-label", `${d}: ${dur(x.t)}, ${x.n} visits`);
-      row.addEventListener("click", () => setSite(d));
+      row.addEventListener("click", () => {
+        setSite(d);
+        // On a phone the tiles that just changed are far above: bring them into view.
+        if (narrow() && $("tiles").getBoundingClientRect().top < 0) $("filters").scrollIntoView({ behavior: "smooth", block: "start" });
+      });
       row.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSite(d); } });
       hover(row, t => {
         t.append(el("b", null, dur(x.t)));
@@ -807,6 +816,10 @@ __REPORT_JSON__
       }
     }
     $("legend").replaceChildren(...items);
+    const lb = items.filter(n => n.tagName === "BUTTON");
+    roving([lb], false);   // one tab stop; Left/Right move between sites
+    const on = lb.find(n => n.getAttribute("aria-pressed") === "true");
+    if (on) { lb.forEach(n => { n.tabIndex = -1; }); on.tabIndex = 0; }
     $("legend").classList.toggle("focused", !!state.site);
   }
 
@@ -1069,8 +1082,8 @@ __REPORT_JSON__
   $("day").addEventListener("change", e => {
     let v = e.target.value || null;
     if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return;   // still typing
-    if (v && v < e.target.min) v = e.target.min;           // keep typed dates within the data
-    if (v && v > e.target.max) v = e.target.max;
+    if (v && v < e.target.min) { clampNote = `Nothing was recorded before ${fmtDayLong(fromIso(e.target.min))}, so that day is shown.`; v = e.target.min; }
+    if (v && v > e.target.max) { clampNote = "That date is in the future, so today is shown."; v = e.target.max; }
     state.day = v; state.limit = 50; render();
   });
   // Left/Right move between the range buttons, like any segmented control.
@@ -1085,6 +1098,7 @@ __REPORT_JSON__
   let qTimer;
   $("q").addEventListener("input", e => { clearTimeout(qTimer); qTimer = setTimeout(() => { state.q = e.target.value.trim(); state.limit = 50; render(); }, 120); });
   $("chipX").addEventListener("click", () => setSite(state.site));
+  $("qchipX").addEventListener("click", () => { state.q = ""; $("q").value = ""; state.limit = 50; render(); });
   function baseDay() {
     if (state.day) return fromIso(state.day);
     if (state.range === "yesterday") return addDays(TODAY, -1);

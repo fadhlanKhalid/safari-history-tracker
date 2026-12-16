@@ -57,13 +57,13 @@ The tracker starts by itself at every login.
 | `safari-time report` | Opens the dashboard for the last 90 days. `report 7` or `report all` change the period; `--no-open` only writes the file. |
 | `safari-time today` / `yesterday` | Time per site today or yesterday, in the terminal |
 | `safari-time week` | Time per site over the last 7 days |
-| `safari-time day 2026-03-14` | Time per site on one day (`day yesterday` and `day -3` work too) |
+| `safari-time day 2026-03-14` | Time per site on one day (`day yesterday`, `day -3`; no date = today) |
 | `safari-time site youtube.com 30` | One site over the last 30 days (or `all`): total, each day, and its top pages |
 | `safari-time log 50` | The last 50 visits, with start, end and duration |
 | `safari-time export visits.csv` | Everything as CSV (opens in Numbers or Excel) |
 | `safari-time status` | Is it running, is it allowed to read Safari, what it's recording right now, and today's total |
 | `safari-time config` | Show the settings and the values in use; `config --edit` edits them and restarts the tracker |
-| `safari-time restart` | Restart the tracker |
+| `safari-time restart` | Restart the tracker and confirm it came back |
 | `safari-time uninstall` | Stop and remove the tracker; it asks whether to delete your history too |
 | `safari-time version` | The installed version |
 
@@ -75,7 +75,7 @@ it you can:
 - on "All" (or any range over a month), see every day as a square in a
   calendar, darker for more time, and click one to open that day,
 - click a site (in the list or the legend) to focus on it, and press Esc to go back,
-- search titles and URLs,
+- search titles and URLs (a chip shows the search is on; × clears it),
 - hover over the timeline to see each visit, or Tab into it and use the arrow keys,
 - bookmark a view: the address keeps the filters.
 
@@ -95,7 +95,8 @@ settings):
 | `--no-video` / `--video` | video on | Whether a playing video keeps time counting while you're idle |
 
 They're saved in `~/.safari-time/config`; `safari-time config --edit` changes
-them and restarts the tracker. Each line is `NAME=number`; the file is read as
+them and restarts the tracker. Each line is `NAME=number` (any letter case), and
+re-running the installer keeps your comments; the file is read as
 settings, never run as a script. Invalid values fall back to the defaults, and
 `safari-time status` shows exactly which line is wrong.
 
@@ -123,7 +124,8 @@ Run `safari-time status`. It tells you:
 - Only the tab in front counts. Local files (`file://`) are listed as "Local
   files"; the dashboard itself is never counted.
 - Times are accurate to a few seconds. While you stay on one page, its time is
-  saved every 15 seconds, so the newest few seconds may not show yet.
+  saved every 15 seconds; the commands and a fresh report still count it up to
+  the moment you run them.
 - The dashboard is a file in `~/.safari-time/dashboard.html`. If you reopen it
   more than an hour after making it, it tells you it's a snapshot, and "so far
   today" comparisons use the time it was made.

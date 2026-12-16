@@ -30,7 +30,7 @@ INTERVAL=5; IDLE_LIMIT=120; COUNT_VIDEO=1
 # hand-edited "INTERVAL = 10" or a typo can't break the installer.
 CONFIG_BAD=""
 read_config() {  # file
-  local raw line val n=0
+  local raw line val key n=0
   [ -f "$1" ] || return 0
   while IFS= read -r raw || [ -n "$raw" ]; do
     n=$((n + 1))
@@ -39,10 +39,12 @@ read_config() {  # file
     [ -z "$line" ] && continue
     val="${line#*=}"
     val="${val#[\"\']}"; val="${val%[\"\']}"
-    case "$line" in
-      INTERVAL=*)    INTERVAL=$val ;;
-      IDLE_LIMIT=*)  IDLE_LIMIT=$val ;;
-      COUNT_VIDEO=*) COUNT_VIDEO=$val ;;
+    key=$(printf '%s' "${line%%=*}" | tr '[:lower:]' '[:upper:]')   # "interval=5" works too
+    case "$line" in *=*) ;; *) key="" ;; esac
+    case "$key" in
+      INTERVAL)    INTERVAL=$val ;;
+      IDLE_LIMIT)  IDLE_LIMIT=$val ;;
+      COUNT_VIDEO) COUNT_VIDEO=$val ;;
       *) CONFIG_BAD="$CONFIG_BAD    line $n: $raw"$'\n' ;;
     esac
   done < "$1"
@@ -86,13 +88,34 @@ for f in history.db history.db-wal history.db-shm tracker.log dashboard.html sta
   [ -f "$DEST/$f" ] && chmod 600 "$DEST/$f"
 done
 
-{
-  echo "# Safari Time Tracker settings: one NAME=number per line."
-  echo "# Change them with: safari-time config --edit   (that also restarts the tracker)"
-  printf '%-18s # %s\n' "INTERVAL=$INTERVAL" "seconds between checks (1-3600)" \
-    "IDLE_LIMIT=$IDLE_LIMIT" "seconds without keyboard/mouse input before time stops counting (10-86400)" \
-    "COUNT_VIDEO=$COUNT_VIDEO" "1 = keep counting while a video plays in Safari, 0 = don't"
-} > "$CONFIG"
+# Rewrite the config with the values above. An existing file keeps its
+# comments, blank lines and order; only unreadable lines (reported above) go.
+if [ -f "$CONFIG" ]; then
+  awk -v I="$INTERVAL" -v L="$IDLE_LIMIT" -v V="$COUNT_VIDEO" '
+    function emit(k, v, c) { printf "%-18s # %s\n", k "=" v, c; seen[k] = 1 }
+    function cmt(raw, d) { if (!index(raw, "#")) return d; raw = substr(raw, index(raw, "#") + 1); sub(/^[ \t]+/, "", raw); sub(/\r$/, "", raw); return raw == "" ? d : raw }
+    { raw = $0; line = raw; sub(/#.*/, "", line); gsub(/[ \t\r]/, "", line)
+      if (line == "") { sub(/\r$/, "", raw); print raw; next }
+      k = toupper(line); sub(/=.*/, "", k)
+      if (!index(line, "=") || seen[k]) next
+      if (k == "INTERVAL")    { emit(k, I, cmt(raw, "seconds between checks (1-3600)")); next }
+      if (k == "IDLE_LIMIT")  { emit(k, L, cmt(raw, "seconds without keyboard/mouse input before time stops counting (10-86400)")); next }
+      if (k == "COUNT_VIDEO") { emit(k, V, cmt(raw, "1 = keep counting while a video plays in Safari, 0 = don'"'"'t")); next }
+    }
+    END {
+      if (!seen["INTERVAL"])    emit("INTERVAL", I, "seconds between checks (1-3600)")
+      if (!seen["IDLE_LIMIT"])  emit("IDLE_LIMIT", L, "seconds without keyboard/mouse input before time stops counting (10-86400)")
+      if (!seen["COUNT_VIDEO"]) emit("COUNT_VIDEO", V, "1 = keep counting while a video plays in Safari, 0 = don'"'"'t")
+    }' "$CONFIG" > "$CONFIG.tmp" && mv -f "$CONFIG.tmp" "$CONFIG"
+else
+  {
+    echo "# Safari Time Tracker settings: one NAME=number per line."
+    echo "# Change them with: safari-time config --edit   (that also restarts the tracker)"
+    printf '%-18s # %s\n' "INTERVAL=$INTERVAL" "seconds between checks (1-3600)" \
+      "IDLE_LIMIT=$IDLE_LIMIT" "seconds without keyboard/mouse input before time stops counting (10-86400)" \
+      "COUNT_VIDEO=$COUNT_VIDEO" "1 = keep counting while a video plays in Safari, 0 = don't"
+  } > "$CONFIG"
+fi
 
 xml() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
 XDEST=$(xml "$DEST")
@@ -231,8 +254,8 @@ while [ $i -lt 180 ]; do
     printf "\r%s Waiting for you to open a page in Safari... (press Enter to skip) " "${spin:$((i % 4)):1}"
     if read -r -t 1 _ 2>/dev/null; then result="skipped"; break; fi
   else
-    [ $i -eq 0 ] && echo "Waiting up to 1 minute for you to open a page in Safari..."
-    [ $i -ge 60 ] && break
+    [ $i -eq 0 ] && echo "Waiting up to 30 seconds for you to open a page in Safari..."
+    [ $i -ge 30 ] && { result="timeout"; break; }
     sleep 1
   fi
   i=$((i + 1))
@@ -248,6 +271,9 @@ case "$result" in
     echo "  Open System Settings > Privacy & Security > Automation, find \"bash\" (or \"osascript\"), turn on \"Safari\","
     echo "  then run: $CMD restart"
     echo "  ${DIM}If \"bash\" isn't in that list, see Troubleshooting in the README.${R}" ;;
+  timeout)
+    echo "Didn't see Safari in time; that's fine. The next time you open a page in Safari, macOS will ask for the permission;"
+    echo "then check that it's recording with: ${B}$CMD status${R}" ;;
   *)
     echo "No problem. The next time you open a page in Safari, macOS will ask for the permission;"
     echo "then check that it's recording with: ${B}$CMD status${R}" ;;
