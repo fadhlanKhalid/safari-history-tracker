@@ -1,52 +1,87 @@
 #!/bin/bash
-# safari-time - look at what the tracker recorded.
+# safari-time - see how long you spend on each website in Safari.
 #
-#   safari-time report [DAYS]   build the dashboard and open it (default: last 90 days)
-#   safari-time today           time per site today, in the terminal
-#   safari-time week            time per site over the last 7 days
-#   safari-time log [N]         the last N visits with start and end times (default 30)
-#   safari-time export [FILE]   all visits as CSV (default: stdout)
-#   safari-time status          is the tracker running, and what did it see last
+# Usage:
+#   safari-time report [DAYS|all]  open the dashboard (default: last 90 days)
+#   safari-time today              time per site today
+#   safari-time week               time per site over the last 7 days
+#   safari-time log [N]            the last N visits with start and end times (default 30)
+#   safari-time export [FILE]      all visits as CSV (default: print to the terminal)
+#   safari-time status             is it running and recording?
+#   safari-time restart            restart the tracker (after editing the config)
+#   safari-time help               this help
 
 set -u
+umask 077
 
 DATA_DIR="${SAFARI_TIME_HOME:-$HOME/.safari-time}"
 DB="$DATA_DIR/history.db"
-SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+STATE="$DATA_DIR/state"
+LOGFILE="$DATA_DIR/tracker.log"
+SELF="$0"
+while [ -L "$SELF" ]; do
+  link=$(readlink "$SELF")
+  case "$link" in /*) SELF="$link" ;; *) SELF="$(dirname "$SELF")/$link" ;; esac
+done
+SELF_DIR="$(cd "$(dirname "$SELF")" && pwd)"
 TEMPLATE="$SELF_DIR/dashboard.html"
 LABEL="com.safari-time.tracker"
 
+if [ -t 1 ]; then B=$'\033[1m'; DIM=$'\033[2m'; GRN=$'\033[32m'; RED=$'\033[31m'; YEL=$'\033[33m'; R=$'\033[0m'
+else B=""; DIM=""; GRN=""; RED=""; YEL=""; R=""; fi
+
+usage() { sed -n '4,12p' "$SELF" | sed 's/^# \{0,1\}//'; }
+die() { echo "${RED}safari-time:${R} $*" >&2; exit 1; }
 db() { sqlite3 -cmd ".timeout 3000" "$DB" "$@"; }
 
 need_db() {
-  if [ ! -f "$DB" ]; then
-    echo "No data yet ($DB not found). Is the tracker installed? Run ./install.sh" >&2
-    exit 1
-  fi
+  [ -f "$DB" ] || die "no data yet. Install with ./install.sh, then browse in Safari for a minute."
 }
 
-# Time per site since a given unix timestamp.
-per_site() {
-  local since="$1"
-  if [ "$(db "SELECT COUNT(*) FROM visits WHERE end_ts > $since AND end_ts > start_ts;")" = "0" ]; then
-    echo "Nothing recorded in this period yet."
+# number_arg VALUE DEFAULT NAME -> prints a validated positive integer
+number_arg() {
+  local v="${1:-$2}"
+  case "$v" in
+    ''|*[!0-9]*) die "$3 must be a whole number (got '$v'). Try: safari-time help" ;;
+  esac
+  [ "$v" -gt 0 ] 2>/dev/null || die "$3 must be at least 1."
+  printf '%s' "$v"
+}
+
+days_ago_midnight() {  # midnight N days ago, local time, DST-safe
+  date -j -v-"$1"d -v0H -v0M -v0S +%s 2>/dev/null || date -d "$1 days ago 00:00" +%s
+}
+
+fmt_dur() {  # seconds -> "1h 05m" / "4m 10s" / "35s"
+  local s=$1
+  if [ "$s" -ge 3600 ]; then printf '%dh %02dm' $((s / 3600)) $((s % 3600 / 60))
+  elif [ "$s" -ge 60 ]; then printf '%dm %02ds' $((s / 60)) $((s % 60))
+  else printf '%ds' "$s"; fi
+}
+
+per_site() {  # since label
+  local since="$1" label="$2" total
+  total=$(db "SELECT COALESCE(SUM(MAX(0, end_ts - MAX(start_ts, $since))), 0) FROM visits WHERE end_ts > $since;")
+  echo "${B}$label${R}  ${DIM}$(fmt_dur "$total") in Safari${R}"
+  if [ "$total" -eq 0 ]; then
+    echo "Nothing recorded yet. Run 'safari-time status' if you expected something."
     return
   fi
-  db -column -header <<SQL
-SELECT domain AS site,
-       printf('%3dh %02dm %02ds', total/3600, total%3600/60, total%60) AS time,
-       visits
-FROM (SELECT domain, SUM(MIN(end_ts, strftime('%s','now')) - MAX(start_ts, $since)) AS total, COUNT(*) AS visits
-      FROM visits WHERE end_ts > $since GROUP BY domain)
-WHERE total > 0
-ORDER BY total DESC LIMIT 25;
-SELECT printf('Total: %dh %02dm', SUM(MAX(0, end_ts - MAX(start_ts, $since)))/3600,
-                                   SUM(MAX(0, end_ts - MAX(start_ts, $since)))%3600/60) AS ''
-FROM visits WHERE end_ts > $since;
-SQL
+  echo
+  db -separator $'\t' "
+    SELECT domain, SUM(end_ts - MAX(start_ts, $since)) AS t, COUNT(*)
+    FROM visits WHERE end_ts > $since GROUP BY domain HAVING t > 0 ORDER BY t DESC LIMIT 20;" |
+  while IFS=$'\t' read -r site t n; do
+    pct=$((t * 100 / total)); bar=$((t * 24 / total)); [ $bar -lt 1 ] && bar=1
+    printf '  %-28.28s %9s  %3d%%  %s%s%s\n' "$site" "$(fmt_dur "$t")" "$pct" "$DIM" "$(printf '%*s' "$bar" '' | tr ' ' '#')" "$R"
+  done
 }
 
-start_of_today() { date -j -v0H -v0M -v0S +%s 2>/dev/null || date -d 'today 00:00' +%s; }
+tracker_pid() {  # pid if the LaunchAgent is actually running
+  launchctl print "gui/$(id -u)/$LABEL" 2>/dev/null | awk '/^\tpid = / { print $3; exit }'
+}
+
+state_get() { [ -f "$STATE" ] && sed -n "s/^$1=//p" "$STATE"; }
 
 cmd="${1:-report}"
 [ $# -gt 0 ] && shift
@@ -54,68 +89,115 @@ cmd="${1:-report}"
 case "$cmd" in
   today)
     need_db
-    per_site "$(start_of_today)"
+    per_site "$(days_ago_midnight 0)" "Today"
     ;;
 
   week)
     need_db
-    per_site $(( $(start_of_today) - 6 * 86400 ))
+    per_site "$(days_ago_midnight 6)" "Last 7 days"
     ;;
 
   log)
     need_db
-    n="${1:-30}"
-    db -column -header <<SQL
-SELECT datetime(start_ts,'unixepoch','localtime') AS start,
-       time(end_ts,'unixepoch','localtime') AS "end",
-       printf('%dm %02ds', (end_ts-start_ts)/60, (end_ts-start_ts)%60) AS duration,
-       domain AS site,
-       substr(title, 1, 60) AS page
-FROM visits ORDER BY start_ts DESC LIMIT $((n + 0));
-SQL
+    n=$(number_arg "${1:-}" 30 "N") || exit 1
+    if [ "$(db "SELECT COUNT(*) FROM visits;")" = "0" ]; then echo "No visits recorded yet."; exit 0; fi
+    db -column -header "
+      SELECT datetime(start_ts,'unixepoch','localtime') AS start,
+             time(end_ts,'unixepoch','localtime') AS \"end\",
+             printf('%dm %02ds', (end_ts-start_ts)/60, (end_ts-start_ts)%60) AS duration,
+             domain AS site, substr(title, 1, 60) AS page
+      FROM visits ORDER BY start_ts DESC LIMIT $n;"
     ;;
 
   export)
     need_db
-    out="${1:-/dev/stdout}"
-    db -csv -header "SELECT datetime(start_ts,'unixepoch','localtime') AS start, datetime(end_ts,'unixepoch','localtime') AS end, end_ts-start_ts AS seconds, domain, url, title FROM visits ORDER BY start_ts;" > "$out"
+    out="${1:-}"
+    # Titles come from websites; a leading = + - @ would run as a spreadsheet formula.
+    sql="SELECT datetime(start_ts,'unixepoch','localtime') AS start, datetime(end_ts,'unixepoch','localtime') AS end,
+                end_ts-start_ts AS seconds, domain, url,
+                CASE WHEN substr(title,1,1) IN ('=','+','-','@',char(9),char(13)) THEN '''' || title ELSE title END AS title
+         FROM visits ORDER BY start_ts;"
+    if [ -n "$out" ]; then
+      db -csv -header "$sql" > "$out" || die "could not write $out"
+      echo "Saved $(db "SELECT COUNT(*) FROM visits;") visits to $out"
+    else
+      db -csv -header "$sql"
+    fi
     ;;
 
   report)
     need_db
-    days="${1:-90}"
-    since=$(( $(date +%s) - (days + 0) * 86400 ))
+    arg="${1:-90}"
+    if [ "$arg" = "all" ]; then since=0
+    else days=$(number_arg "$arg" 90 "DAYS") || exit 1; since=$(days_ago_midnight $((days - 1))); fi
+    [ -f "$TEMPLATE" ] && [ -r "$TEMPLATE" ] || die "dashboard template missing ($TEMPLATE). Re-run ./install.sh"
     out="$DATA_DIR/dashboard.html"
-    json="$DATA_DIR/.visits.json"
-    db "SELECT COALESCE(json_group_array(json_array(start_ts, end_ts, domain, url, title)), '[]')
-        FROM (SELECT * FROM visits WHERE end_ts >= $since AND end_ts > start_ts ORDER BY start_ts);" \
-      | sed 's#</#<\\/#g' > "$json"
+    json=$(mktemp "$DATA_DIR/.report.XXXXXX") || die "cannot create a temp file in $DATA_DIR"
+    trap 'rm -f "$json"' EXIT
+    {
+      printf '{"generated":%s,"since":%s,"first":%s,"visits":' "$(date +%s)" "$since" \
+        "$(db "SELECT COALESCE(MIN(start_ts), 0) FROM visits;")"
+      db "SELECT COALESCE(json_group_array(json_array(start_ts, end_ts, domain, url, title)), '[]')
+          FROM (SELECT * FROM visits WHERE end_ts >= $since AND end_ts > start_ts ORDER BY start_ts);"
+      printf '}'
+    } | sed 's/</\\u003c/g; s/>/\\u003e/g' > "$json"   # page titles can't break out of <script>
     awk -v f="$json" '
-      $0 == "__VISITS_JSON__" { while ((getline line < f) > 0) print line; next }
+      $0 == "__REPORT_JSON__" { while ((getline line < f) > 0) print line; next }
       { print }' "$TEMPLATE" > "$out"
-    rm -f "$json"
     echo "Dashboard: $out"
     if command -v open >/dev/null; then open "$out"; fi
     ;;
 
   status)
-    if launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
-      echo "Tracker: running"
+    pid=$(tracker_pid)
+    tick=$(state_get tick); access=$(state_get safari)
+    now=$(date +%s)
+    if [ -n "$pid" ]; then
+      echo "${GRN}●${R} Tracker running (pid $pid)"
+    elif launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
+      echo "${RED}●${R} Tracker installed but not running. It may be crashing; see $LOGFILE"
     else
-      echo "Tracker: NOT running (run ./install.sh)"
+      echo "${RED}●${R} Tracker not installed. Run ./install.sh from the project folder."
     fi
+    if [ -n "$tick" ]; then
+      age=$((now - tick))
+      if [ $age -gt 60 ] && [ -n "$pid" ]; then
+        echo "${YEL}●${R} Last check was $(fmt_dur $age) ago (the Mac may have been asleep)"
+      fi
+    fi
+    case "$access" in
+      ok)      echo "${GRN}●${R} Allowed to read Safari's tabs" ;;
+      denied)  echo "${RED}●${R} macOS is blocking access to Safari's tabs."
+               echo "    Fix: System Settings > Privacy & Security > Automation > allow it to control Safari,"
+               echo "    then run: safari-time restart" ;;
+      error)   echo "${YEL}●${R} Couldn't read Safari's tabs last time; see $LOGFILE" ;;
+      *)       echo "${DIM}●${R} Safari access not checked yet: switch to Safari and open a web page" ;;
+    esac
     if [ -f "$DB" ]; then
-      db "SELECT 'Visits recorded: ' || COUNT(*) FROM visits;"
-      db "SELECT 'Last seen: ' || datetime(end_ts,'unixepoch','localtime') || '  ' || domain || '  ' || substr(title,1,60) FROM visits ORDER BY end_ts DESC LIMIT 1;"
+      today=$(days_ago_midnight 0)
+      t=$(db "SELECT COALESCE(SUM(end_ts - MAX(start_ts, $today)), 0) FROM visits WHERE end_ts > $today;")
+      echo "  Today so far: $(fmt_dur "$t")"
+      last=$(db "SELECT datetime(end_ts,'unixepoch','localtime') || '  ' || domain FROM visits ORDER BY end_ts DESC LIMIT 1;")
+      [ -n "$last" ] && echo "  Last recorded: $last"
     fi
-    if [ -f "$DATA_DIR/tracker.log" ]; then
-      echo "Recent log:"
-      tail -n 5 "$DATA_DIR/tracker.log" | sed 's/^/  /'
+    if [ -n "$tick" ]; then
+      echo "  ${DIM}Checks every $(state_get interval)s; stops counting after $(state_get idle_limit)s idle. Settings: $DATA_DIR/config${R}"
     fi
     ;;
 
+  restart)
+    launchctl kickstart -k "gui/$(id -u)/$LABEL" 2>/dev/null || die "tracker isn't installed. Run ./install.sh"
+    echo "Tracker restarted."
+    ;;
+
+  help|-h|--help)
+    usage
+    ;;
+
   *)
-    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+    echo "${RED}safari-time:${R} unknown command '$cmd'" >&2
+    echo >&2
+    usage >&2
     exit 1
     ;;
 esac

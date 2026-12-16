@@ -8,22 +8,22 @@ the time it came to the front and the time you left it.
 
 ## How it works
 
-A small background script (`tracker.sh`) runs every 5 seconds. When Safari is
-the app in front and you are actually at the computer, it asks Safari for the
-URL and title of the current tab. Consecutive checks of the same page are merged
-into one visit with a start and end time, stored in a local SQLite database at
-`~/.safari-time/history.db`.
+A small background script checks every 5 seconds. When Safari is the app in
+front and you're using the Mac, it asks Safari for the URL and title of the
+current tab. Consecutive checks of the same page become one visit with a start
+and end time, saved in a local database at `~/.safari-time/history.db`.
 
 Time is **not** counted when:
 
 - another app is in front (Safari in the background doesn't count),
-- you've been idle for 2 minutes or more (no keyboard or mouse input), unless
-  Safari is playing a video,
+- you've been idle for 2 minutes or more (no keyboard or mouse input). When
+  that happens, the visit ends at your last input, not 2 minutes later. A
+  **video** playing in Safari keeps time counting; background music doesn't.
 - the screen is locked or the Mac is asleep,
 - the tab is Safari's Start Page, a blank tab or a settings page.
 
 It needs nothing beyond macOS: no Xcode, no Python, no browser extension. Your
-data never leaves your Mac.
+data stays on your Mac, readable only by your user account.
 
 ## Install
 
@@ -35,48 +35,70 @@ git clone https://github.com/fadhlanKhalid/safari-history-tracker.git
 cd safari-history-tracker && ./install.sh
 ```
 
-Then switch to Safari and open any page. macOS asks whether **bash** may
-control **Safari**: click **Allow**. If you missed the prompt, enable it under
-*System Settings → Privacy & Security → Automation*.
+The installer starts the tracker, adds a `safari-time` command and then waits
+for you to switch to Safari. macOS will ask whether **"bash"** may control
+**"Safari"**: click **Allow**. The installer confirms when recording works.
 
-The tracker starts at every login. To have the `safari-time` command
-everywhere, add this line to `~/.zshrc`:
+> **Why "bash"?** The tracker is a bash script, so macOS names it after bash.
+> The permission lets bash scripts started by your user account control Safari.
+> This tracker only reads the URL and title of the front tab.
 
-```bash
-alias safari-time="$HOME/.safari-time/safari-time"
-```
+The tracker starts by itself at every login.
 
 ## Use
 
 | Command | What it does |
 |---|---|
-| `safari-time report` | Opens the dashboard: time per site, a timeline of each day, and every visit with its start and end time. `report 7` limits it to the last 7 days (default 90). |
+| `safari-time report` | Opens the dashboard for the last 90 days. `report 7` or `report all` change the period. |
 | `safari-time today` | Time per site today, in the terminal |
 | `safari-time week` | Time per site over the last 7 days |
 | `safari-time log 50` | The last 50 visits, with start, end and duration |
 | `safari-time export visits.csv` | Everything as CSV (opens in Numbers or Excel) |
-| `safari-time status` | Whether the tracker is running and what it last recorded |
+| `safari-time status` | Is it running, is it allowed to read Safari, and what did it record today |
+| `safari-time restart` | Restart the tracker, for example after changing settings |
 
-In the dashboard you can pick a range or a single day, click a site to filter
-to it, search titles and URLs, and hover over the timeline to see each visit.
+The dashboard is a snapshot: run `safari-time report` again to refresh it. In
+it you can:
+
+- pick a range or a single day,
+- click a site (in the list or the legend) to focus on it, and press Esc to go back,
+- search titles and URLs,
+- hover over the timeline to see each visit,
+- bookmark a view: the address keeps the filters.
 
 ## Settings
 
-Set these in the `EnvironmentVariables` section of
-`~/Library/LaunchAgents/com.safari-time.tracker.plist`, then run `./install.sh`
-again:
+Pass them to the installer (re-running it keeps your history and your other
+settings):
 
-| Variable | Default | Meaning |
+```bash
+./install.sh --interval 10 --idle-limit 300
+```
+
+| Option | Default | Meaning |
 |---|---|---|
-| `SAFARI_TIME_INTERVAL` | `5` | Seconds between checks |
-| `SAFARI_TIME_IDLE_LIMIT` | `120` | Seconds without input before time stops counting |
-| `SAFARI_TIME_COUNT_MEDIA` | `1` | `0` to stop counting idle time while a video plays |
+| `--interval N` | `5` | Seconds between checks |
+| `--idle-limit N` | `120` | Seconds without keyboard or mouse input before time stops counting |
+| `--no-video` / `--video` | video on | Whether a playing video keeps time counting while you're idle |
+
+They're saved in `~/.safari-time/config`. You can also edit that file and then
+run `safari-time restart`.
+
+## Troubleshooting
+
+Run `safari-time status`. It tells you:
+
+- **"macOS is blocking access to Safari's tabs"**: open *System Settings →
+  Privacy & Security → Automation*, find **bash**, turn on **Safari**, then run
+  `safari-time restart`.
+- **"Tracker not running"**: run `./install.sh` again. Its log is
+  `~/.safari-time/tracker.log`.
 
 ## Notes
 
-- **Private windows are recorded too.** AppleScript can't tell a private tab from
-  a normal one.
-- Only the tab in front counts. Audio playing in a background tab doesn't.
+- **Private windows are recorded too.** AppleScript can't tell a private tab
+  from a normal one.
+- Only the tab in front counts.
 - Times are accurate to about the check interval (5 seconds).
 
 ## Uninstall
@@ -85,4 +107,6 @@ again:
 ./uninstall.sh
 ```
 
-This keeps your recorded history. Use `./uninstall.sh --purge` to delete it too.
+This keeps your history; `./uninstall.sh --purge` deletes it too. To withdraw
+the Safari permission, turn it off under *System Settings → Privacy & Security
+→ Automation → bash*.

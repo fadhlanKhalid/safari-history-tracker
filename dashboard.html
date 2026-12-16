@@ -11,11 +11,12 @@
     --surface: #ffffff;
     --text: #191919;
     --text-2: #666666;
-    --grid: #e7e7e7;
+    --grid: #ececec;
     --axis: #c2c2c2;
     --ring: rgba(11,11,11,0.10);
     --hover: rgba(11,11,11,0.05);
     --bar: #257de0;
+    --now: #ec4647;
     --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
     --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --other: #b3b3b3;
   }
@@ -26,92 +27,128 @@
       --surface: #191919;
       --text: #efefef;
       --text-2: #9c9c9c;
-      --grid: #303030;
+      --grid: #2a2a2a;
       --axis: #474747;
       --ring: rgba(255,255,255,0.10);
       --hover: rgba(255,255,255,0.06);
       --bar: #338ced;
+      --now: #eb6263;
       --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
       --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --other: #5c5c5c;
     }
   }
   * { box-sizing: border-box; }
   body {
-    margin: 0; padding: 28px 32px 60px;
+    margin: 0 auto; padding: 28px 32px 64px; max-width: 1360px;
     background: var(--page); color: var(--text);
     font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
   }
-  h1 { font-size: 22px; margin: 0 0 4px; font-weight: 650; }
-  h2 { font-size: 15px; margin: 0 0 14px; font-weight: 600; }
-  .sub { color: var(--text-2); margin: 0 0 20px; }
-  .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 20px; }
-  .seg { display: inline-flex; background: var(--surface); border: 1px solid var(--ring); border-radius: 8px; padding: 2px; }
-  .seg button {
-    border: 0; background: none; color: var(--text); font: inherit; padding: 5px 11px;
-    border-radius: 6px; cursor: pointer;
-  }
+  h1 { font-size: 22px; margin: 0; font-weight: 650; }
+  h2 { font-size: 15px; margin: 0; font-weight: 600; }
+  .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; margin-bottom: 18px; }
+  .sub { color: var(--text-2); margin: 2px 0 0; }
+  .meta { color: var(--text-2); font-size: 12.5px; }
+  code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--hover); padding: 1px 5px; border-radius: 4px; }
+
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; }
+  .seg { display: inline-flex; background: var(--surface); border: 1px solid var(--ring); border-radius: 8px; padding: 2px; max-width: 100%; overflow-x: auto; }
+  .seg button { border: 0; background: none; color: var(--text); font: inherit; padding: 5px 11px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
   .seg button:hover { background: var(--hover); }
   .seg button[aria-pressed="true"] { background: var(--text); color: var(--surface); }
   input[type=date], input[type=search] {
     font: inherit; color: var(--text); background: var(--surface);
-    border: 1px solid var(--ring); border-radius: 8px; padding: 5px 10px;
+    border: 1px solid var(--ring); border-radius: 8px; padding: 5px 10px; height: 34px;
   }
-  input[type=search] { min-width: 220px; }
-  .chip {
-    display: none; align-items: center; gap: 6px; padding: 4px 6px 4px 10px;
-    background: var(--surface); border: 1px solid var(--ring); border-radius: 999px;
-  }
+  input[type=search] { flex: 1 1 220px; max-width: 320px; }
+  .chip { display: none; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; height: 34px;
+          background: var(--surface); border: 1px solid var(--ring); border-radius: 999px; }
   .chip.on { display: inline-flex; }
-  .chip button { border: 0; background: var(--hover); color: var(--text); border-radius: 999px; width: 22px; height: 22px; cursor: pointer; }
-  .card { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 18px 20px; margin-bottom: 16px; }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
-  .tile { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 14px 16px; }
-  .tile .k { color: var(--text-2); font-size: 12.5px; }
-  .tile .v { font-size: 26px; font-weight: 650; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .tile .n { color: var(--text-2); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .grid2 { display: grid; grid-template-columns: minmax(300px, 2fr) minmax(300px, 3fr); gap: 16px; align-items: start; }
-  @media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+  .chip i { width: 10px; height: 10px; border-radius: 2px; }
+  .chip button { border: 0; background: var(--hover); color: var(--text); border-radius: 999px; width: 24px; height: 24px; cursor: pointer; font-size: 15px; line-height: 1; }
+  .notice { display: none; background: var(--surface); border: 1px solid var(--ring); border-left: 3px solid var(--bar);
+            border-radius: 8px; padding: 9px 14px; margin-bottom: 16px; color: var(--text-2); }
+  .notice.on { display: block; }
 
-  /* Top sites */
-  .site { display: grid; grid-template-columns: minmax(90px, 160px) 1fr 70px; gap: 10px; align-items: center;
+  .card { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 18px 20px; margin-bottom: 16px; min-width: 0; }
+  .card-h { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 14px; }
+  .card-h .hint { color: var(--text-2); font-size: 12.5px; }
+  .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .tile { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 14px 16px; min-width: 0; }
+  .tile .k { color: var(--text-2); font-size: 12.5px; }
+  .tile .v { font-size: clamp(18px, 2.1vw, 26px); font-weight: 650; margin-top: 2px; overflow-wrap: anywhere; line-height: 1.2; }
+  .tile .n { color: var(--text-2); font-size: 12.5px; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .spark { display: flex; align-items: flex-end; gap: 2px; height: 26px; margin-top: 8px; }
+  .spark span { flex: 1; background: var(--bar); border-radius: 2px 2px 0 0; min-height: 1px; max-width: 14px; }
+  .spark span.zero { background: var(--grid); }
+  .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+  .grid2 .card { margin-bottom: 16px; }
+
+  /* Time per site */
+  .site { display: grid; grid-template-columns: minmax(80px, 170px) minmax(40px, 1fr) 64px 38px; gap: 10px; align-items: center;
           padding: 4px 6px; margin: 0 -6px; border-radius: 6px; cursor: pointer; }
   .site:hover, .site:focus-visible { background: var(--hover); outline: none; }
+  .site:focus-visible { box-shadow: inset 0 0 0 2px var(--bar); }
   .site .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .site .track { height: 10px; }
-  .site .fill { height: 10px; background: var(--bar); border-radius: 0 4px 4px 0; min-width: 2px; }
-  .site .t { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); white-space: nowrap; }
+  .site .fill { height: 10px; border-radius: 0 4px 4px 0; min-width: 3px; }
+  .site .t, .site .p { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .site .p { color: var(--text-2); font-size: 12.5px; }
+  .dimmed .site:not(.sel) { opacity: 0.45; }
+  .dimmed .site:not(.sel):hover { opacity: 1; }
   .site.sel .name { font-weight: 650; }
   .more { color: var(--text-2); font-size: 12.5px; margin-top: 8px; }
 
+  /* Top pages */
+  .pg { display: grid; grid-template-columns: 10px minmax(0, 1fr) 64px; gap: 10px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--grid); }
+  .pg:last-child { border-bottom: 0; }
+  .pg i { width: 8px; height: 8px; border-radius: 2px; align-self: center; }
+  .pg a { color: var(--text); text-decoration: none; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pg a:hover { text-decoration: underline; }
+  .pg .d { color: var(--text-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pg .t { text-align: right; font-variant-numeric: tabular-nums; }
+
   /* Timeline */
-  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: -4px 0 12px; color: var(--text-2); font-size: 12.5px; }
-  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: -4px 0 12px; font-size: 12.5px; }
+  .legend button { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; color: var(--text-2);
+                   font: inherit; padding: 2px 6px; border-radius: 6px; cursor: pointer; }
+  .legend button:hover { background: var(--hover); color: var(--text); }
+  .legend button[disabled] { cursor: default; background: none; color: var(--text-2); }
   .legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
-  .tl-row { display: grid; grid-template-columns: 92px 1fr 64px; gap: 10px; align-items: center; height: 26px; }
-  .tl-day { color: var(--text-2); font-size: 12.5px; white-space: nowrap; }
-  .tl-tot { color: var(--text-2); font-size: 12.5px; text-align: right; font-variant-numeric: tabular-nums; }
-  .tl-strip { position: relative; height: 16px; border-radius: 3px;
-              background: repeating-linear-gradient(to right, var(--grid) 0 1px, transparent 1px calc(100% / 24)); }
+  .tl-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) 62px; gap: 10px; align-items: center; height: 26px; }
+  .tl-day { color: var(--text-2); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tl-day.today { color: var(--text); font-weight: 600; }
+  .tl-tot { color: var(--text-2); font-size: 12.5px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tl-strip { position: relative; height: 16px; }
   .tl-strip::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--axis); }
-  .blk { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 2px; cursor: pointer;
-         box-shadow: 0 0 0 1px var(--surface); }
+  .gl { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--grid); }
+  .nowl { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--now); border-radius: 1px; z-index: 3; pointer-events: none; }
+  .blk { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 2px; box-shadow: 0 0 0 1px var(--surface); }
   .blk:hover, .blk:focus-visible { filter: brightness(1.12); outline: 2px solid var(--text); outline-offset: 1px; z-index: 2; }
-  .tl-axis { display: grid; grid-template-columns: 92px 1fr 64px; gap: 10px; margin-top: 4px; }
+  .tl-axis { display: grid; grid-template-columns: 96px minmax(0, 1fr) 62px; gap: 10px; margin-top: 4px; }
   .tl-ticks { position: relative; height: 16px; color: var(--text-2); font-size: 11px; font-variant-numeric: tabular-nums; }
-  .tl-ticks span { position: absolute; transform: translateX(-50%); }
+  .tl-ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+  .tl-ticks span:first-child { transform: none; }
+  .tl-ticks span:last-child { transform: translateX(-100%); }
 
   /* Table */
-  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; table-layout: fixed; }
   th { text-align: left; color: var(--text-2); font-weight: 500; font-size: 12.5px; padding: 6px 10px; border-bottom: 1px solid var(--axis); }
   td { padding: 7px 10px; border-bottom: 1px solid var(--grid); vertical-align: top; }
-  td.nowrap { white-space: nowrap; }
-  td.page { max-width: 520px; }
-  td.page a { color: var(--text); text-decoration: none; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  col.c-time { width: 96px; } col.c-dur { width: 84px; } col.c-site { width: 190px; }
+  tr.dayrow td { background: var(--page); color: var(--text-2); font-size: 12.5px; font-weight: 600; padding: 6px 10px; border-bottom: 1px solid var(--grid); }
+  td.nowrap { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  td.page a, td.page span.t { color: var(--text); text-decoration: none; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   td.page a:hover { text-decoration: underline; }
   td.page .u { color: var(--text-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+  .end { color: var(--text-2); }
   .showmore { margin-top: 12px; font: inherit; color: var(--text); background: var(--hover); border: 0; border-radius: 8px; padding: 6px 12px; cursor: pointer; }
-  .empty { color: var(--text-2); padding: 18px 0; }
+
+  .empty { text-align: center; padding: 56px 20px; }
+  .empty h2 { font-size: 18px; margin-bottom: 8px; }
+  .empty p { color: var(--text-2); margin: 6px auto; max-width: 520px; }
+  .empty ol { text-align: left; display: inline-block; margin: 14px auto 0; padding-left: 20px; color: var(--text); }
+  .empty li { margin: 6px 0; }
+  .empty button { margin-top: 14px; font: inherit; color: var(--surface); background: var(--text); border: 0; border-radius: 8px; padding: 7px 14px; cursor: pointer; }
 
   #tip {
     position: fixed; pointer-events: none; z-index: 10; display: none; max-width: 340px;
@@ -120,110 +157,182 @@
   }
   #tip b { font-size: 14px; display: block; }
   #tip .row { display: flex; align-items: center; gap: 6px; }
-  #tip .key { width: 12px; height: 3px; border-radius: 2px; }
+  #tip .key { width: 12px; height: 3px; border-radius: 2px; flex: none; }
   #tip .muted { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  @media (max-width: 960px) {
+    .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tile .v { font-size: 22px; }
+    .grid2 { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  }
+  @media (max-width: 700px) {
+    body { padding: 18px 14px 48px; }
+    .card { padding: 14px; }
+    .tl-row, .tl-axis { grid-template-columns: 52px minmax(0, 1fr) 50px; gap: 6px; }
+    .tl-ticks span.minor { display: none; }
+    col.c-dur { width: 66px; } col.c-site { width: 110px; } col.c-time { width: 70px; }
+    td.page .u { display: none; }
+    .site { grid-template-columns: minmax(70px, 120px) minmax(30px, 1fr) 58px; }
+    .site .p { display: none; }
+    input[type=search] { max-width: none; }
+  }
+  @media (max-width: 420px) {
+    .tiles { gap: 8px; }
+    .tile { padding: 10px 12px; }
+    .tile .v { font-size: 19px; }
+  }
 </style>
 </head>
 <body>
-<h1>Time on the web</h1>
-<p class="sub" id="sub"></p>
-
-<div class="filters">
-  <div class="seg" id="ranges" role="group" aria-label="Date range">
-    <button data-r="today">Today</button>
-    <button data-r="yesterday">Yesterday</button>
-    <button data-r="7">7 days</button>
-    <button data-r="30">30 days</button>
-    <button data-r="all">All</button>
+<div class="head">
+  <div>
+    <h1>Time on the web</h1>
+    <p class="sub" id="sub"></p>
   </div>
-  <input type="date" id="day" aria-label="Pick a day">
-  <input type="search" id="q" placeholder="Search page titles and URLs" aria-label="Search">
-  <span class="chip" id="chip"><span id="chipText"></span><button id="chipX" aria-label="Clear site filter">×</button></span>
+  <div class="meta" id="meta"></div>
 </div>
 
-<div class="tiles" id="tiles"></div>
-
-<div class="grid2">
-  <div class="card">
-    <h2>Time per site</h2>
-    <div id="sites"></div>
+<div id="app">
+  <div class="filters">
+    <div class="seg" id="ranges" role="group" aria-label="Date range">
+      <button data-r="today">Today</button>
+      <button data-r="yesterday">Yesterday</button>
+      <button data-r="7">7 days</button>
+      <button data-r="30">30 days</button>
+      <button data-r="all">All</button>
+    </div>
+    <input type="date" id="day" aria-label="Pick a day">
+    <input type="search" id="q" placeholder="Search titles and URLs" aria-label="Search titles and URLs">
+    <span class="chip" id="chip"><i id="chipDot"></i><span id="chipText"></span><button id="chipX" aria-label="Show all sites" title="Show all sites (Esc)">×</button></span>
   </div>
-  <div class="card">
-    <h2>When you were browsing</h2>
-    <div class="legend" id="legend"></div>
-    <div id="timeline"></div>
-  </div>
-</div>
+  <div class="notice" id="notice"></div>
 
-<div class="card">
-  <h2>Every visit, from when to when</h2>
-  <div id="table"></div>
+  <div id="content">
+    <div class="tiles" id="tiles"></div>
+
+    <div class="card">
+      <div class="card-h"><h2>When you were browsing</h2><span class="hint" id="tlHint"></span></div>
+      <div class="legend" id="legend"></div>
+      <div id="timeline"></div>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <div class="card-h"><h2>Time per site</h2><span class="hint">Click a site to focus on it</span></div>
+        <div id="sites"></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h2>Pages you spent the most time on</h2></div>
+        <div id="pages"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h"><h2>Every visit, from when to when</h2><span class="hint" id="tableHint"></span></div>
+      <div id="table"></div>
+    </div>
+  </div>
+  <div class="card" id="rangeEmpty" hidden></div>
 </div>
+<div class="card" id="firstRun" hidden></div>
 
 <div id="tip" role="tooltip"></div>
 
 <script>
-window.VISITS =
-__VISITS_JSON__
+window.REPORT =
+__REPORT_JSON__
 ;
 </script>
 <script>
 (function () {
   "use strict";
-  const DAY = 86400;
+  const R = window.REPORT || { visits: [] };
+  const NOW = Date.now() / 1000;
   // [start, end, domain, url, title]
-  const ALL = (window.VISITS || []).map(v => ({ s: v[0], e: v[1], d: v[2] || "(unknown)", u: v[3] || "", t: v[4] || "" }));
+  const ALL = (R.visits || []).map(v => ({ s: v[0], e: v[1], d: v[2] || "(unknown)", u: v[3] || "", t: v[4] || "" }));
+  const LOADED_FROM = R.since || (ALL.length ? ALL[0].s : NOW);
+  const OLDER_DATA = R.first && R.first < LOADED_FROM;
 
-  // Colors follow the site, decided once over all data, so filters never repaint a site.
+  // Colors follow the site, decided once over all loaded data, so filters never repaint a site.
   const totals = new Map();
   ALL.forEach(v => totals.set(v.d, (totals.get(v.d) || 0) + (v.e - v.s)));
   const ranked = [...totals.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]);
   const COLOR = new Map(ranked.slice(0, 7).map((d, i) => [d, `var(--s${i + 1})`]));
   const colorOf = d => COLOR.get(d) || "var(--other)";
 
-  const state = { range: "today", day: null, site: null, q: "", limit: 200 };
+  const state = { range: "today", day: null, site: null, q: "", limit: 50 };
   const $ = id => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 
+  // ---------- time helpers (local time, DST-safe) ----------
   function startOfDay(ts) { const d = new Date(ts * 1000); d.setHours(0, 0, 0, 0); return d.getTime() / 1000; }
-  function addDays(dayStart, n) { const d = new Date(dayStart * 1000); d.setDate(d.getDate() + n); return d.getTime() / 1000; }
+  function addDays(dayStart, n) { const d = new Date(dayStart * 1000); d.setDate(d.getDate() + n); d.setHours(0, 0, 0, 0); return d.getTime() / 1000; }
+  function atHour(dayStart, h) { const d = new Date(dayStart * 1000); d.setHours(h, 0, 0, 0); return d.getTime() / 1000; }
   function dur(sec) {
-    sec = Math.round(sec);
+    sec = Math.max(0, Math.round(sec));
     const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
     if (h) return `${h}h ${String(m).padStart(2, "0")}m`;
     if (m) return `${m}m ${String(s).padStart(2, "0")}s`;
     return `${s}s`;
   }
-  const fmtTime = ts => new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const fmtTime = ts => new Date(ts * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const fmtHour = ts => new Date(ts * 1000).toLocaleTimeString([], { hour: "numeric" });
   const fmtDay = ts => new Date(ts * 1000).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+  const fmtDayShort = ts => new Date(ts * 1000).toLocaleDateString([], { month: "numeric", day: "numeric" });
   const fmtDayLong = ts => new Date(ts * 1000).toLocaleDateString([], { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  const isoDay = ts => { const d = new Date(ts * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const fromIso = s => new Date(s + "T00:00:00").getTime() / 1000;
+  const TODAY = startOfDay(NOW);
+  const narrow = () => window.matchMedia("(max-width: 700px)").matches;
 
   function bounds() {
-    const today = startOfDay(Date.now() / 1000);
-    if (state.day) { const d = startOfDay(new Date(state.day + "T00:00:00").getTime() / 1000); return [d, addDays(d, 1)]; }
+    if (state.day) { const d = fromIso(state.day); return [d, addDays(d, 1)]; }
     switch (state.range) {
-      case "today": return [today, addDays(today, 1)];
-      case "yesterday": return [addDays(today, -1), today];
-      case "7": return [addDays(today, -6), addDays(today, 1)];
-      case "30": return [addDays(today, -29), addDays(today, 1)];
-      default: {
-        const first = ALL.length ? startOfDay(ALL[0].s) : today;
-        return [first, addDays(today, 1)];
-      }
+      case "today": return [TODAY, addDays(TODAY, 1)];
+      case "yesterday": return [addDays(TODAY, -1), TODAY];
+      case "7": return [addDays(TODAY, -6), addDays(TODAY, 1)];
+      case "30": return [addDays(TODAY, -29), addDays(TODAY, 1)];
+      default: return [ALL.length ? startOfDay(ALL[0].s) : TODAY, addDays(TODAY, 1)];
     }
   }
+  const dayCount = (a, b) => Math.round((b - a) / 86400);
 
-  function inRange() {
-    const [a, b] = bounds();
+  // Visits clipped to [a, b), with search applied; site filter optional.
+  function select(a, b, withSite) {
     const q = state.q.toLowerCase();
     const out = [];
     for (const v of ALL) {
       if (v.e <= a || v.s >= b) continue;
-      if (state.site && v.d !== state.site) continue;
-      if (q && !(v.t.toLowerCase().includes(q) || v.u.toLowerCase().includes(q))) continue;
+      if (withSite && state.site && v.d !== state.site) continue;
+      if (q && !(v.t.toLowerCase().includes(q) || v.u.toLowerCase().includes(q) || v.d.includes(q))) continue;
       out.push({ ...v, s: Math.max(v.s, a), e: Math.min(v.e, b) });
     }
     return out;
+  }
+  const pct = (x, t) => { const p = 100 * x / t; return p > 0 && p < 1 ? "<1%" : Math.round(p) + "%"; };
+  const sum = vs => vs.reduce((n, v) => n + v.e - v.s, 0);
+  function bySite(vs) {
+    const m = new Map();
+    vs.forEach(v => { const x = m.get(v.d) || { t: 0, n: 0 }; x.t += v.e - v.s; x.n++; m.set(v.d, x); });
+    return [...m.entries()].sort((x, y) => y[1].t - x[1].t);
+  }
+
+  // ---------- URL hash state ----------
+  function saveHash() {
+    const p = new URLSearchParams();
+    if (state.day) p.set("day", state.day); else p.set("range", state.range);
+    if (state.site) p.set("site", state.site);
+    if (state.q) p.set("q", state.q);
+    history.replaceState(null, "", "#" + p.toString());
+  }
+  function loadHash() {
+    const p = new URLSearchParams(location.hash.slice(1));
+    if (p.get("day") && /^\d{4}-\d{2}-\d{2}$/.test(p.get("day"))) state.day = p.get("day");
+    else if (["today", "yesterday", "7", "30", "all"].includes(p.get("range"))) state.range = p.get("range");
+    else return false;
+    state.site = p.get("site") || null;
+    state.q = p.get("q") || "";
+    return true;
   }
 
   // ---------- tooltip ----------
@@ -231,136 +340,249 @@ __VISITS_JSON__
   function showTip(evt, build) {
     tip.replaceChildren(); build(tip); tip.style.display = "block";
     const r = evt.currentTarget.getBoundingClientRect();
-    const x = evt.clientX != null && evt.type !== "focus" ? evt.clientX : r.left + r.width / 2;
-    const y = evt.clientY != null && evt.type !== "focus" ? evt.clientY : r.top;
+    const kb = evt.type === "focus";
+    const x = kb ? r.left + r.width / 2 : evt.clientX, y = kb ? r.top : evt.clientY;
     const w = tip.offsetWidth, h = tip.offsetHeight;
     tip.style.left = Math.min(window.innerWidth - w - 8, Math.max(8, x + 12)) + "px";
-    tip.style.top = (y - h - 12 < 8 ? y + 16 : y - h - 12) + "px";
+    tip.style.top = (y - h - 12 < 8 ? y + 18 : y - h - 12) + "px";
   }
   const hideTip = () => { tip.style.display = "none"; };
   function hover(node, build) {
-    node.tabIndex = 0;
+    if (!node.hasAttribute("tabindex")) node.tabIndex = 0;
     node.addEventListener("pointermove", e => showTip(e, build));
     node.addEventListener("focus", e => showTip(e, build));
     node.addEventListener("pointerleave", hideTip);
     node.addEventListener("blur", hideTip);
   }
-  function tipRow(parent, color, text) {
+  function tipKey(parent, color, text) {
     const row = el("div", "row"); const k = el("span", "key"); k.style.background = color;
     row.append(k, el("span", null, text)); parent.append(row);
   }
+  function setSite(d) { state.site = state.site === d ? null : d; state.limit = 50; render(); }
 
   // ---------- render ----------
   function render() {
+    hideTip();
+    saveHash();
     document.querySelectorAll("#ranges button").forEach(b => b.setAttribute("aria-pressed", String(!state.day && b.dataset.r === state.range)));
+    $("day").value = state.day || "";
+    if ($("q").value !== state.q) $("q").value = state.q;
     $("chip").classList.toggle("on", !!state.site);
-    $("chipText").textContent = state.site ? "Site: " + state.site : "";
+    $("chipText").textContent = state.site || "";
+    $("chipDot").style.background = state.site ? colorOf(state.site) : "";
 
     const [a, b] = bounds();
-    const days = Math.round((b - a) / DAY);
+    const days = dayCount(a, b);
     $("sub").textContent = days === 1 ? fmtDayLong(a) : `${fmtDay(a)} – ${fmtDay(addDays(b, -1))}`;
-    const vs = inRange();
-    renderTiles(vs, days);
-    renderSites(vs);
+
+    const notice = $("notice");
+    if (OLDER_DATA && a < LOADED_FROM) {
+      notice.replaceChildren(document.createTextNode(`This report only includes visits since ${fmtDayLong(LOADED_FROM)}. For older history, run `),
+        el("code", null, "safari-time report all"), document.createTextNode("."));
+      notice.classList.add("on");
+    } else notice.classList.remove("on");
+
+    const vs = select(a, b, true);
+    const allSites = select(a, b, false);
+    const nothing = !vs.length;
+    $("content").hidden = nothing;
+    $("rangeEmpty").hidden = !nothing;
+    if (nothing) { renderRangeEmpty(a, b); return; }
+
+    renderTiles(vs, a, b);
     renderTimeline(vs, a, b);
+    renderSites(allSites, vs);
+    renderPages(vs);
     renderTable(vs);
   }
 
-  function renderTiles(vs, days) {
-    const total = vs.reduce((n, v) => n + v.e - v.s, 0);
-    const bySite = new Map(); vs.forEach(v => bySite.set(v.d, (bySite.get(v.d) || 0) + v.e - v.s));
-    const top = [...bySite.entries()].sort((x, y) => y[1] - x[1])[0];
-    const longest = vs.reduce((m, v) => (!m || v.e - v.s > m.e - m.s ? v : m), null);
-    const activeDays = new Set(vs.map(v => startOfDay(v.s))).size;
-    const tiles = [
-      ["Time in Safari", dur(total), days > 1 && activeDays ? `${dur(total / activeDays)} per active day` : `${vs.length} page visits`],
-      ["Sites", String(bySite.size), days > 1 ? `${vs.length} page visits` : ""],
-      ["Most time on", top ? top[0] : "—", top ? dur(top[1]) : ""],
-      ["Longest single visit", longest ? dur(longest.e - longest.s) : "—", longest ? (longest.t || longest.d) : ""],
-    ];
-    $("tiles").replaceChildren(...tiles.map(([k, v, n]) => {
-      const t = el("div", "tile"); t.append(el("div", "k", k), el("div", "v", v), el("div", "n", n)); t.title = n; return t;
-    }));
+  function renderRangeEmpty(a, b) {
+    const box = $("rangeEmpty"); const wrap = el("div", "empty");
+    const what = state.q ? `nothing matches “${state.q}”` : (state.site ? `no time on ${state.site}` : "no browsing recorded");
+    wrap.append(el("h2", null, `In this period, ${what}.`));
+    const latest = ALL.length ? ALL[ALL.length - 1] : null;
+    if (state.q || state.site) {
+      const btn = el("button", null, "Clear search and site filter");
+      btn.addEventListener("click", () => { state.q = ""; state.site = null; render(); });
+      wrap.append(btn);
+    } else if (latest) {
+      wrap.append(el("p", null, `The most recent visit was on ${fmtDayLong(latest.s)}.`));
+      const btn = el("button", null, "Show that day");
+      btn.addEventListener("click", () => { state.day = isoDay(latest.s); state.limit = 50; render(); });
+      wrap.append(btn);
+    }
+    box.replaceChildren(wrap);
   }
 
-  function renderSites(vs) {
-    const m = new Map();
-    vs.forEach(v => { const x = m.get(v.d) || { t: 0, n: 0 }; x.t += v.e - v.s; x.n++; m.set(v.d, x); });
-    const rows = [...m.entries()].sort((x, y) => y[1].t - x[1].t);
+  function renderTiles(vs, a, b) {
+    const total = sum(vs);
+    const sites = bySite(vs);
+    const top = sites[0];
+    const longest = vs.reduce((m, v) => (!m || v.e - v.s > m.e - m.s ? v : m), null);
+    const days = dayCount(a, b);
+    const tiles = $("tiles"); tiles.replaceChildren();
+
+    // Tile 1: total, trend vs the previous period, daily sparkline.
+    const t1 = el("div", "tile");
+    t1.append(el("div", "k", "Time in Safari"), el("div", "v", dur(total)));
+    // Compare with the period just before, over the same elapsed time (so a
+    // half-finished today is compared with yesterday up to the same hour).
+    const elapsed = Math.min(b, NOW) - a, pa = a - (b - a);
+    const partial = b > NOW;
+    let delta = "";
+    if (pa >= LOADED_FROM && (R.first || Infinity) <= pa && elapsed > 0) {
+      const prev = sum(select(pa, pa + elapsed, true));
+      if (prev > 0) {
+        const pct = Math.round(100 * (total - prev) / prev);
+        const label = days === 1 ? (state.range === "today" && !state.day ? "yesterday" : "the day before") : `previous ${days} days`;
+        delta = `${pct > 0 ? "↑" : pct < 0 ? "↓" : "="} ${Math.abs(pct)}% vs ${label}${partial && days === 1 ? " by this time" : ""}`;
+      }
+    }
+    if (days > 1) {
+      const active = new Set(vs.map(v => startOfDay(v.s))).size;
+      if (delta) t1.append(el("div", "n", delta));
+      t1.append(el("div", "n", `${dur(total / Math.max(1, active))} per active day`));
+      const sp = el("div", "spark"); sp.setAttribute("aria-hidden", "true");
+      const shown = Math.min(days, 60);
+      const perDay = [];
+      for (let i = shown - 1; i >= 0; i--) {
+        const ds = addDays(addDays(b, -1), -i);
+        perDay.push([ds, sum(vs.filter(v => v.s < addDays(ds, 1) && v.e > ds).map(v => ({ s: Math.max(v.s, ds), e: Math.min(v.e, addDays(ds, 1)) })))]);
+      }
+      const max = Math.max(...perDay.map(x => x[1]), 1);
+      perDay.forEach(([ds, t]) => {
+        const s = el("span", t ? "" : "zero"); s.style.height = Math.max(2, 26 * t / max) + "px";
+        hover(s, tp => { tp.append(el("b", null, dur(t)), el("div", "muted", fmtDay(ds))); });
+        s.tabIndex = -1;
+        s.addEventListener("click", () => { state.day = isoDay(ds); state.limit = 50; render(); });
+        s.style.cursor = "pointer";
+        sp.append(s);
+      });
+      t1.append(sp);
+    } else {
+      t1.append(el("div", "n", delta || `${vs.length} page visit${vs.length === 1 ? "" : "s"}`));
+    }
+    tiles.append(t1);
+
+    const tile = (k, v, n) => { const t = el("div", "tile"); t.append(el("div", "k", k), el("div", "v", v), el("div", "n", n)); t.title = `${v}${n ? " — " + n : ""}`; tiles.append(t); };
+    tile("Sites", String(sites.length), `${vs.length} page visit${vs.length === 1 ? "" : "s"}`);
+    tile("Most time on", top ? top[0] : "—", top ? `${dur(top[1].t)} · ${pct(top[1].t, total)} of your time` : "");
+    tile("Longest single visit", longest ? dur(longest.e - longest.s) : "—", longest ? (longest.t || longest.d) : "");
+  }
+
+  function renderSites(allVs, vs) {
+    const rows = bySite(allVs.length ? allVs : vs);
     const box = $("sites");
-    if (!rows.length) { box.replaceChildren(el("div", "empty", "Nothing recorded in this range.")); return; }
-    const max = rows[0][1].t, total = rows.reduce((n, r) => n + r[1].t, 0);
-    const shown = rows.slice(0, 15);
+    box.classList.toggle("dimmed", !!state.site);
+    const total = rows.reduce((n, r) => n + r[1].t, 0);
+    const max = rows.length ? rows[0][1].t : 1;
+    let shown = rows.slice(0, 12);
+    if (state.site && !shown.some(r => r[0] === state.site)) shown = shown.concat(rows.filter(r => r[0] === state.site));
     box.replaceChildren(...shown.map(([d, x]) => {
       const row = el("div", "site" + (state.site === d ? " sel" : ""));
-      const tr = el("div", "track"), f = el("div", "fill"); f.style.width = (100 * x.t / max) + "%"; tr.append(f);
-      row.append(el("div", "name", d), tr, el("div", "t", dur(x.t)));
+      const tr = el("div"), f = el("div", "fill"); f.style.width = (100 * x.t / max) + "%"; f.style.background = colorOf(d); tr.append(f);
+      row.append(el("div", "name", d), tr, el("div", "t", dur(x.t)), el("div", "p", pct(x.t, total)));
       row.setAttribute("role", "button");
-      row.setAttribute("aria-label", `${d}: ${dur(x.t)}, ${x.n} visits. Filter to this site.`);
-      row.addEventListener("click", () => { state.site = state.site === d ? null : d; state.limit = 200; render(); });
-      row.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); row.click(); } });
+      row.setAttribute("aria-pressed", String(state.site === d));
+      row.setAttribute("aria-label", `${d}: ${dur(x.t)}, ${x.n} visits`);
+      row.addEventListener("click", () => setSite(d));
+      row.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSite(d); } });
       hover(row, t => {
         t.append(el("b", null, dur(x.t)));
-        t.append(el("div", null, d));
-        t.append(el("div", "muted", `${Math.round(100 * x.t / total)}% of the time · ${x.n} visit${x.n === 1 ? "" : "s"}`));
+        tipKey(t, colorOf(d), d);
+        t.append(el("div", "muted", `${pct(x.t, total)} of the time · ${x.n} visit${x.n === 1 ? "" : "s"}`));
+        t.append(el("div", "muted", state.site === d ? "Click to show all sites" : "Click to focus on this site"));
       });
       return row;
     }));
-    if (rows.length > shown.length) box.append(el("div", "more", `+ ${rows.length - shown.length} more sites (${dur(rows.slice(15).reduce((n, r) => n + r[1].t, 0))})`));
+    if (rows.length > shown.length) {
+      const rest = rows.filter(r => !shown.includes(r));
+      box.append(el("div", "more", `+ ${rest.length} more site${rest.length === 1 ? "" : "s"} · ${dur(rest.reduce((n, r) => n + r[1].t, 0))}`));
+    }
+  }
+
+  function renderPages(vs) {
+    const m = new Map();
+    vs.forEach(v => { const k = v.u || v.d; const x = m.get(k) || { t: 0, d: v.d, u: v.u, title: v.t }; x.t += v.e - v.s; if (v.t) x.title = v.t; m.set(k, x); });
+    const rows = [...m.values()].sort((x, y) => y.t - x.t).slice(0, 8);
+    $("pages").replaceChildren(...rows.map(p => {
+      const row = el("div", "pg"); const dot = el("i"); dot.style.background = colorOf(p.d);
+      const mid = el("div"); const a = el("a", null, p.title || p.u);
+      if (/^(https?|file):/i.test(p.u)) { a.href = p.u; a.target = "_blank"; a.rel = "noopener noreferrer"; }
+      a.title = p.u; mid.append(a, el("div", "d", p.d));
+      row.append(dot, mid, el("div", "t", dur(p.t)));
+      return row;
+    }));
   }
 
   function renderTimeline(vs, a, b) {
-    // Legend: sites present in this range, in their fixed color order.
-    const present = new Set(vs.map(v => v.d));
+    // Legend: sites present in this range, in their fixed color order; click to focus.
+    const present = new Set(select(a, b, false).map(v => v.d));
     const leg = [];
     ranked.slice(0, 7).forEach(d => { if (present.has(d)) leg.push([d, colorOf(d)]); });
-    if ([...present].some(d => !COLOR.has(d))) leg.push(["Other sites", "var(--other)"]);
-    $("legend").replaceChildren(...(leg.length > 1 ? leg.map(([d, c]) => {
-      const s = el("span"); const i = el("i"); i.style.background = c; s.append(i, el("span", null, d)); return s;
-    }) : []));
+    const hasOther = [...present].some(d => !COLOR.has(d));
+    $("legend").replaceChildren(...(leg.length + (hasOther ? 1 : 0) > 1 ? leg.map(([d, c]) => {
+      const btn = el("button"); const i = el("i"); i.style.background = c; btn.append(i, el("span", null, d));
+      btn.title = state.site === d ? "Show all sites" : `Focus on ${d}`;
+      btn.addEventListener("click", () => setSite(d));
+      return btn;
+    }).concat(hasOther ? [(() => { const s = el("button"); s.disabled = true; const i = el("i"); i.style.background = "var(--other)"; s.append(i, el("span", null, "Other sites")); return s; })()] : []) : []));
 
+    const MAX_ROWS = 31;
     const box = $("timeline");
     const dayStarts = [];
-    for (let d = addDays(b, -1); d >= a && dayStarts.length < 31; d = addDays(d, -1)) dayStarts.push(d);
+    for (let d = addDays(b, -1); d >= a; d = addDays(d, -1)) dayStarts.push(d);
     const byDay = new Map(dayStarts.map(d => [d, []]));
     vs.forEach(v => {
-      // split visits that cross midnight
       let s = v.s;
-      while (s < v.e) {
-        const ds = startOfDay(s), de = addDays(ds, 1), e = Math.min(v.e, de);
+      while (s < v.e) {   // split visits that cross midnight
+        const ds = startOfDay(s), e = Math.min(v.e, addDays(ds, 1));
         if (byDay.has(ds)) byDay.get(ds).push({ ...v, s, e });
         s = e;
       }
     });
-    const rows = dayStarts.filter(d => byDay.get(d).length || dayStarts.length <= 7);
-    if (!rows.length) { box.replaceChildren(el("div", "empty", "Nothing recorded in this range.")); return; }
+    // Long ranges: only days with activity, newest first.
+    let rows = dayStarts.length <= 7 ? dayStarts : dayStarts.filter(d => byDay.get(d).length);
+    const hidden = Math.max(0, rows.length - MAX_ROWS);
+    rows = rows.slice(0, MAX_ROWS);
+    $("tlHint").textContent = hidden ? `Latest ${MAX_ROWS} active days · pick a day to see older ones` : (dayStarts.length > 7 && rows.length < dayStarts.length ? "Days without browsing are hidden" : "");
+
+    const n = narrow();
     box.replaceChildren(...rows.map(ds => {
-      const list = byDay.get(ds), len = addDays(ds, 1) - ds;
+      const de = addDays(ds, 1), len = de - ds, list = byDay.get(ds);
+      const pos = t => (100 * (t - ds) / len) + "%";
       const row = el("div", "tl-row");
       const strip = el("div", "tl-strip");
+      for (let h = 3; h < 24; h += 3) { const g = el("div", "gl"); g.style.left = pos(atHour(ds, h)); strip.append(g); }
       list.forEach(v => {
         const blk = el("div", "blk");
-        blk.style.left = (100 * (v.s - ds) / len) + "%";
+        blk.style.left = pos(v.s);
         blk.style.width = (100 * (v.e - v.s) / len) + "%";
         blk.style.background = colorOf(v.d);
         blk.setAttribute("aria-label", `${v.d}, ${fmtTime(v.s)} to ${fmtTime(v.e)}, ${dur(v.e - v.s)}`);
-        blk.addEventListener("click", () => { if (v.u) window.open(v.u, "_blank", "noopener"); });
         hover(blk, t => {
           t.append(el("b", null, dur(v.e - v.s)));
-          tipRow(t, colorOf(v.d), v.d);
+          tipKey(t, colorOf(v.d), v.d);
           t.append(el("div", "muted", `${fmtTime(v.s)} – ${fmtTime(v.e)}`));
           if (v.t) t.append(el("div", "muted", v.t));
         });
+        blk.tabIndex = -1;
         strip.append(blk);
       });
-      const tot = list.reduce((n, v) => n + v.e - v.s, 0);
-      row.append(el("div", "tl-day", fmtDay(ds)), strip, el("div", "tl-tot", tot ? dur(tot) : ""));
+      if (ds === TODAY) { const nl = el("div", "nowl"); nl.style.left = pos(Math.min(NOW, de)); nl.title = "Now"; strip.append(nl); }
+      const tot = sum(list);
+      const label = el("div", "tl-day" + (ds === TODAY ? " today" : ""), ds === TODAY ? "Today" : (n ? fmtDayShort(ds) : fmtDay(ds)));
+      label.title = fmtDayLong(ds);
+      row.append(label, strip, el("div", "tl-tot", tot ? dur(tot) : "–"));
       return row;
     }));
+    // Hour axis, using the first row's day so DST days line up.
+    const ref = rows[0] ?? a, refLen = addDays(ref, 1) - ref;
     const axis = el("div", "tl-axis"), ticks = el("div", "tl-ticks");
     for (let h = 0; h <= 24; h += 3) {
-      const s = el("span", null, h === 24 ? "24" : String(h).padStart(2, "0"));
-      s.style.left = (100 * h / 24) + "%"; ticks.append(s);
+      const ts = h === 24 ? addDays(ref, 1) : atHour(ref, h);
+      const s = el("span", h % 6 ? "minor" : "", fmtHour(ts));
+      s.style.left = (100 * (ts - ref) / refLen) + "%"; ticks.append(s);
     }
     axis.append(el("div"), ticks, el("div"));
     box.append(axis);
@@ -368,46 +590,87 @@ __VISITS_JSON__
 
   function renderTable(vs) {
     const box = $("table");
-    if (!vs.length) { box.replaceChildren(el("div", "empty", "Nothing recorded in this range.")); return; }
     const rows = vs.slice().sort((x, y) => y.s - x.s);
-    const multiDay = new Set(rows.map(v => startOfDay(v.s))).size > 1;
-    const table = el("table"), thead = el("thead"), hr = el("tr");
-    ["Start", "End", "Time", "Site", "Page"].forEach(h => hr.append(el("th", null, h)));
+    $("tableHint").textContent = `${rows.length} visit${rows.length === 1 ? "" : "s"}, newest first`;
+    const table = el("table");
+    const showEnd = !narrow();
+    const cols = showEnd ? 5 : 4;
+    const cg = el("colgroup");
+    (showEnd ? ["c-time", "c-time", "c-dur", "c-site", ""] : ["c-time", "c-dur", "c-site", ""]).forEach(c => cg.append(el("col", c)));
+    const thead = el("thead"), hr = el("tr");
+    (showEnd ? ["Start", "End", "Time", "Site", "Page"] : ["Start", "Time", "Site", "Page"]).forEach(h => hr.append(el("th", null, h)));
     thead.append(hr);
     const tbody = el("tbody");
+    let lastDay = null;
     rows.slice(0, state.limit).forEach(v => {
+      const ds = startOfDay(v.s);
+      if (ds !== lastDay) {
+        lastDay = ds;
+        const dr = el("tr", "dayrow"); const td = el("td", null, ds === TODAY ? "Today" : fmtDayLong(ds)); td.colSpan = cols; dr.append(td); tbody.append(dr);
+      }
       const tr = el("tr");
-      tr.append(el("td", "nowrap", (multiDay ? fmtDay(v.s) + "  " : "") + fmtTime(v.s)));
-      tr.append(el("td", "nowrap", fmtTime(v.e)));
+      tr.append(el("td", "nowrap", fmtTime(v.s)));
+      if (showEnd) tr.append(el("td", "nowrap end", fmtTime(v.e)));
       tr.append(el("td", "nowrap", dur(v.e - v.s)));
       const site = el("td", "nowrap"); const dot = el("span", "dot"); dot.style.background = colorOf(v.d);
-      site.append(dot, document.createTextNode(v.d)); tr.append(site);
-      const page = el("td", "page"); const a = el("a", null, v.t || v.u);
-      if (/^(https?|file):/i.test(v.u)) { a.href = v.u; a.target = "_blank"; a.rel = "noopener"; }
-      a.title = v.u; page.append(a, el("div", "u", v.u)); tr.append(page);
+      site.append(dot, document.createTextNode(v.d)); site.title = v.d; tr.append(site);
+      const page = el("td", "page");
+      let a;
+      if (/^(https?|file):/i.test(v.u)) { a = el("a", null, v.t || v.u); a.href = v.u; a.target = "_blank"; a.rel = "noopener noreferrer"; }
+      else a = el("span", "t", v.t || v.u);
+      a.title = v.t || v.u; page.append(a, el("div", "u", v.u)); tr.append(page);
       tbody.append(tr);
     });
-    table.append(thead, tbody);
+    table.append(cg, thead, tbody);
     box.replaceChildren(table);
     if (rows.length > state.limit) {
-      const more = el("button", "showmore", `Show more (${rows.length - state.limit} left)`);
-      more.addEventListener("click", () => { state.limit += 500; render(); });
+      const left = rows.length - state.limit;
+      const more = el("button", "showmore", `Show ${Math.min(100, left)} more (${left} left)`);
+      more.addEventListener("click", () => { state.limit += 100; render(); });
       box.append(more);
     }
   }
 
+  // ---------- first run ----------
+  function renderFirstRun() {
+    $("app").hidden = true;
+    const box = $("firstRun"); box.hidden = false;
+    const wrap = el("div", "empty");
+    wrap.append(el("h2", null, "Nothing recorded yet"));
+    wrap.append(el("p", null, "The tracker counts time only while Safari is the app in front and you are using the Mac."));
+    const ol = el("ol");
+    const li1 = el("li"); li1.append(document.createTextNode("Switch to Safari and browse for a minute. If macOS asks to let “bash” control Safari, click Allow."));
+    const li2 = el("li"); li2.append(document.createTextNode("Check it's recording: "), el("code", null, "safari-time status"));
+    const li3 = el("li"); li3.append(document.createTextNode("Open this page again: "), el("code", null, "safari-time report"));
+    ol.append(li1, li2, li3);
+    wrap.append(ol);
+    box.replaceChildren(wrap);
+  }
+
   // ---------- controls ----------
   document.querySelectorAll("#ranges button").forEach(btn => btn.addEventListener("click", () => {
-    state.range = btn.dataset.r; state.day = null; $("day").value = ""; state.limit = 200; render();
+    state.range = btn.dataset.r; state.day = null; state.limit = 50; render();
   }));
-  $("day").addEventListener("change", e => { state.day = e.target.value || null; state.limit = 200; render(); });
-  $("q").addEventListener("input", e => { state.q = e.target.value; state.limit = 200; render(); });
-  $("chipX").addEventListener("click", () => { state.site = null; render(); });
+  $("day").addEventListener("change", e => { state.day = e.target.value || null; state.limit = 50; render(); });
+  let qTimer;
+  $("q").addEventListener("input", e => { clearTimeout(qTimer); qTimer = setTimeout(() => { state.q = e.target.value.trim(); state.limit = 50; render(); }, 120); });
+  $("chipX").addEventListener("click", () => setSite(state.site));
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Escape") return;
+    if (document.activeElement === $("q") && state.q) return;   // the search box clears itself
+    if (state.site) setSite(state.site);
+    else if (state.q) { state.q = ""; render(); }
+  });
+  let rTimer;
+  window.addEventListener("resize", () => { clearTimeout(rTimer); rTimer = setTimeout(() => { if (ALL.length) render(); }, 150); });
 
-  if (!ALL.length) {
-    document.body.append(el("p", "sub", "No visits recorded yet. Browse in Safari for a minute, then run `safari-time report` again."));
-  } else if (!ALL.some(v => v.e > startOfDay(Date.now() / 1000))) {
-    state.range = "7";
+  $("meta").textContent = R.generated ? `Snapshot from ${new Date(R.generated * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} · run safari-time report to refresh` : "";
+  const firstDay = ALL.length ? isoDay(ALL[0].s) : isoDay(NOW);
+  $("day").min = firstDay; $("day").max = isoDay(NOW);
+
+  if (!ALL.length) { renderFirstRun(); return; }
+  if (!loadHash()) {
+    if (!ALL.some(v => v.e > TODAY)) state.range = ALL.some(v => v.e > addDays(TODAY, -6)) ? "7" : "all";
   }
   render();
 })();

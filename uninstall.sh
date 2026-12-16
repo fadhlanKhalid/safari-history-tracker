@@ -8,11 +8,16 @@ PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 rm -f "$PLIST"
-rm -f "$DEST/tracker.sh" "$DEST/safari-time" "$DEST/dashboard.html"
+rm -f "$DEST/tracker.sh" "$DEST/safari-time" "$DEST/dashboard.html" "$DEST/state" "$DEST/.osascript.err"
+for dir in "$HOME/.local/bin" "$HOME/bin" "/opt/homebrew/bin" "/usr/local/bin"; do
+  link="$dir/safari-time"
+  if [ -L "$link" ] && [ "$(readlink "$link")" = "$DEST/safari-time" ]; then rm -f "$link"; fi
+done
 
 if [ "${1:-}" = "--purge" ]; then
   rm -rf "$DEST"
   echo "Tracker removed, and all recorded history deleted."
 else
-  echo "Tracker removed. Your history is still in $DEST/history.db (run with --purge to delete it)."
+  echo "Tracker removed. Your history is kept in $DEST (run ./uninstall.sh --purge to delete it)."
 fi
+echo "To also withdraw the Safari permission: System Settings > Privacy & Security > Automation > bash > turn off Safari."

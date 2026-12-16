@@ -10,15 +10,26 @@
 # lsappinfo, ioreg and pmset. Runs as a LaunchAgent (see install.sh).
 
 set -u
+umask 077
 
 DATA_DIR="${SAFARI_TIME_HOME:-$HOME/.safari-time}"
 DB="$DATA_DIR/history.db"
-INTERVAL="${SAFARI_TIME_INTERVAL:-5}"        # seconds between samples
-IDLE_LIMIT="${SAFARI_TIME_IDLE_LIMIT:-120}"  # stop counting after this many idle seconds
-COUNT_MEDIA="${SAFARI_TIME_COUNT_MEDIA:-1}"  # 1 = keep counting while Safari plays video
-GAP=$((INTERVAL * 3))                        # a longer silence (sleep, lock) ends a visit
+STATE="$DATA_DIR/state"
+CONFIG="$DATA_DIR/config"
+
+# Defaults; ~/.safari-time/config can override them (see README).
+INTERVAL=5        # seconds between samples
+IDLE_LIMIT=120    # stop counting after this many seconds without input
+COUNT_VIDEO=1     # 1 = keep counting while a video plays in Safari
+# shellcheck disable=SC1090
+[ -f "$CONFIG" ] && . "$CONFIG"
+INTERVAL="${SAFARI_TIME_INTERVAL:-$INTERVAL}"
+IDLE_LIMIT="${SAFARI_TIME_IDLE_LIMIT:-$IDLE_LIMIT}"
+COUNT_VIDEO="${SAFARI_TIME_COUNT_VIDEO:-$COUNT_VIDEO}"
+GAP=$((INTERVAL * 3))   # a longer silence (sleep, lock) ends a visit
 
 mkdir -p "$DATA_DIR"
+chmod 700 "$DATA_DIR"
 
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*"; }
 
@@ -54,27 +65,33 @@ screen_locked() {
   ioreg -n Root -d1 2>/dev/null | grep -q '"CGSSessionScreenIsLocked"=Yes'
 }
 
-# Safari (WebKit) holds a "prevent display sleep" assertion while a video plays.
-safari_playing_media() {
-  pmset -g assertions 2>/dev/null | grep -E 'PreventUserIdle(Display|System)Sleep' | grep -qiE 'webkit|safari'
+# WebKit keeps the display awake while a video plays (audio alone only keeps
+# the system awake, so background music does not count).
+safari_playing_video() {
+  pmset -g assertions 2>/dev/null | grep 'PreventUserIdleDisplaySleep' | grep -qiE 'webkit|safari'
 }
 
+# Sets IDLE to the idle seconds. Returns 0 if the user is at the computer.
+IDLE=0
 user_is_present() {
+  IDLE=$(idle_seconds)
+  [ -z "$IDLE" ] && IDLE=0
   screen_locked && return 1
-  local idle
-  idle=$(idle_seconds)
-  [ -z "$idle" ] && return 0
-  [ "$idle" -lt "$IDLE_LIMIT" ] && return 0
-  [ "$COUNT_MEDIA" = "1" ] && safari_playing_media && return 0
+  [ "$IDLE" -lt "$IDLE_LIMIT" ] && return 0
+  [ "$COUNT_VIDEO" = "1" ] && safari_playing_video && return 0
   return 1
 }
 
-warned_permission=0
+SAFARI_ACCESS="unknown"   # ok | denied | error | unknown
+ERRFILE="$DATA_DIR/.osascript.err"
 
-# Prints "URL<TAB>title" of the tab in front, or nothing.
+# Sets TAB to "URL<TAB>title" of the tab in front, or to nothing.
+# (Not run in a subshell, so SAFARI_ACCESS updates stick.)
+TAB=""
 safari_tab() {
-  local out
-  out=$(osascript 2>&1 <<'APPLESCRIPT'
+  local out rc
+  TAB=""
+  out=$(osascript 2>"$ERRFILE" <<'APPLESCRIPT'
 tell application "Safari"
   if (count of documents) is 0 then return ""
   set d to front document
@@ -86,19 +103,27 @@ tell application "Safari"
 end tell
 APPLESCRIPT
 )
-  if [ $? -ne 0 ]; then
-    if [ $warned_permission -eq 0 ]; then
-      case "$out" in
-        *-1743*|*"Not authorized"*)
-          log "ERROR: not allowed to read Safari's tabs. Open System Settings > Privacy & Security > Automation and allow it to control Safari." ;;
-        *) log "osascript error: $out" ;;
-      esac
-      warned_permission=1
+  rc=$?
+  if [ $rc -ne 0 ]; then
+    local err new
+    err=$(cat "$ERRFILE" 2>/dev/null)
+    case "$err" in
+      *-1743*|*"Not authorized"*|*"not allowed"*) new="denied" ;;
+      *) new="error" ;;
+    esac
+    if [ "$new" != "$SAFARI_ACCESS" ]; then
+      if [ "$new" = "denied" ]; then
+        log "ERROR: macOS is not letting the tracker read Safari's tabs. Allow it under System Settings > Privacy & Security > Automation."
+      else
+        log "osascript error: $err"
+      fi
     fi
+    SAFARI_ACCESS="$new"
     return
   fi
-  warned_permission=0
-  printf '%s' "$out"
+  if [ "$SAFARI_ACCESS" != "ok" ]; then log "Reading Safari's tabs: OK"; fi
+  SAFARI_ACCESS="ok"
+  TAB="$out"
 }
 
 domain_of() {
@@ -108,7 +133,12 @@ domain_of() {
   printf '%s' "${h#www.}"
 }
 
-log "tracker started (interval ${INTERVAL}s, idle limit ${IDLE_LIMIT}s, db $DB)"
+write_state() {
+  printf 'tick=%s\nsafari=%s\ninterval=%s\nidle_limit=%s\ncount_video=%s\npid=%s\n' \
+    "$1" "$SAFARI_ACCESS" "$INTERVAL" "$IDLE_LIMIT" "$COUNT_VIDEO" "$$" > "$STATE.tmp" && mv -f "$STATE.tmp" "$STATE"
+}
+
+log "tracker started (every ${INTERVAL}s, idle limit ${IDLE_LIMIT}s, count video: ${COUNT_VIDEO})"
 
 last_id=""
 last_url=""
@@ -118,23 +148,34 @@ while true; do
   now=$(date +%s)
   url=""
   title=""
+  present=0
+  front=0
 
-  if safari_is_front && user_is_present; then
-    tab=$(safari_tab)
-    url="${tab%%	*}"
-    if [ "$url" != "$tab" ]; then title="${tab#*	}"; fi
-    case "$url" in
-      http://*|https://*|file://*) ;;
-      *) url="" ;;   # start page, blank tabs, settings, etc.
-    esac
+  if safari_is_front; then
+    front=1
+    if user_is_present; then
+      present=1
+      safari_tab
+      tab="$TAB"
+      url="${tab%%	*}"
+      if [ "$url" != "$tab" ]; then title="${tab#*	}"; fi
+      case "$url" in
+        http://*|https://*|file://*) ;;
+        *) url="" ;;   # start page, blank tabs, settings, etc.
+      esac
+    fi
   fi
 
   sql=""
   continuous=0
-  if [ -n "$last_id" ] && [ $((now - last_ts)) -le $GAP ]; then
+  if [ -n "$last_id" ] && [ "$now" -ge "$last_ts" ] && [ $((now - last_ts)) -le $GAP ]; then
     continuous=1
-    # The previous page stayed in front until now.
-    sql="UPDATE visits SET end_ts=$now WHERE id=$last_id;"
+    end=$now
+    # Went idle: the page stopped being looked at when input stopped, not now.
+    if [ $front -eq 1 ] && [ $present -eq 0 ] && [ "$IDLE" -gt 0 ]; then
+      end=$((now - IDLE))
+    fi
+    sql="UPDATE visits SET end_ts=MAX(start_ts, $end) WHERE id=$last_id;"
   fi
 
   if [ -z "$url" ]; then
@@ -155,5 +196,6 @@ while true; do
   fi
 
   last_ts=$now
+  write_state "$now"
   sleep "$INTERVAL"
 done
